@@ -24,7 +24,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 VK_F8 = 0x77
 
 

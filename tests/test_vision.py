@@ -52,6 +52,11 @@ class CastlePanel(unittest.TestCase):
         p = V.find_castle_panel(load("panel_en_13m"))
         self.assertEqual(p.durability, 13792108)
 
+    def test_durability_eights_and_zeros(self):
+        """v1.0.0 二值比對會把 8 讀成 3／0；灰階樣板要讀對。"""
+        p = V.find_castle_panel(load("panel_en_834m"))
+        self.assertEqual((p.durability, p.digits), (834090988, 9))
+
     def test_wall_down(self):
         for name, side in (("panel_en_wall_down", "right"), ("panel_en_wall_down_left", "left")):
             with self.subTest(name=name):

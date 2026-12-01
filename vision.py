@@ -199,7 +199,6 @@ def _white_mask(img: np.ndarray) -> np.ndarray:
 
 
 _top_reader: Optional[DigitReader] = None
-_panel_reader: Optional[DigitReader] = None
 
 
 def top_reader() -> DigitReader:
@@ -207,13 +206,6 @@ def top_reader() -> DigitReader:
     if _top_reader is None:
         _top_reader = DigitReader(os.path.join(TEMPLATE_DIR, "top_digits"), height=14)
     return _top_reader
-
-
-def panel_reader() -> DigitReader:
-    global _panel_reader
-    if _panel_reader is None:
-        _panel_reader = DigitReader(os.path.join(TEMPLATE_DIR, "panel_digits"), height=12)
-    return _panel_reader
 
 
 def _read_number(reader: DigitReader, mask: np.ndarray, max_gap: int) -> Optional[int]:
@@ -325,17 +317,81 @@ def _text_mask(img: np.ndarray) -> np.ndarray:
     return (a.max(2) < 185) & (a[..., 2] - a[..., 0] > 45)
 
 
-def read_durability(img: np.ndarray, lx: int, ly: int, lh: int) -> Tuple[Optional[int], int]:
-    """回傳 (耐久度, 認出幾個數字)。認不出來是 (None, 0)。"""
+# 耐久度數字：字是反鋸齒的藍灰色，二值化後 3／8／0 容易混。改用灰階「墨水濃度」視窗（14×11）跟平均樣板做 NCC，
+# 允許上下左右各偏 1 px。樣板 templates/panel_ink/0–9.png 是 12/01 多張已知數值的面板平均出來的。
+INK_H, INK_W = 14, 11
+_ink_tmpls: Optional[Dict[str, np.ndarray]] = None
+
+
+def ink_templates() -> Dict[str, np.ndarray]:
+    global _ink_tmpls
+    if _ink_tmpls is None:
+        _ink_tmpls = {}
+        for d in "0123456789":
+            p = os.path.join(TEMPLATE_DIR, "panel_ink", f"{d}.png")
+            if os.path.exists(p):
+                _ink_tmpls[d] = np.asarray(Image.open(p).convert("L")).astype(np.float64) / 255.0
+    return _ink_tmpls
+
+
+def _ink(img: np.ndarray) -> np.ndarray:
+    """面板字的濃度 0–1：底色紅色通道約 205、字約 74。"""
+    return np.clip((205.0 - img[..., 0].astype(np.float64)) / 125.0, 0.0, 1.0)
+
+
+def _ncc(a: np.ndarray, b: np.ndarray) -> float:
+    a = a - a.mean()
+    b = b - b.mean()
+    den = np.sqrt((a * a).sum() * (b * b).sum())
+    return float((a * b).sum() / den) if den > 1e-9 else 0.0
+
+
+def durability_glyphs(img: np.ndarray, lx: int, ly: int, lh: int) -> List[np.ndarray]:
+    """耐久度那一列的每個數字（逗號、雜點去掉），各自取成 14×11 的墨水視窗。"""
     y0, y1 = ly - 3, ly + lh + 3
     x0, x1 = lx + VALUE_DX[0], min(SCREEN_W, lx + VALUE_DX[1])
     if y0 < 0 or y1 > img.shape[0] or x0 >= x1:
+        return []
+    sub = img[y0:y1, x0:x1]
+    mask = _text_mask(sub)
+    ink = _ink(sub)
+    out = []
+    for a, b in runs(mask.any(0)):
+        rows = np.flatnonzero(mask[:, a:b + 1].any(1))
+        if rows[-1] - rows[0] + 1 < 8:          # 逗號
+            continue
+        win = np.zeros((INK_H, INK_W))
+        r0, c0 = max(0, rows[0] - 1), max(0, a - 1)
+        w = ink[r0:r0 + INK_H, c0:c0 + INK_W]
+        win[:w.shape[0], :w.shape[1]] = w
+        out.append(win)
+    return out
+
+
+def classify_ink(win: np.ndarray) -> Tuple[str, float]:
+    best, score = "?", -1.0
+    for d, t in ink_templates().items():
+        s = max(_ncc(np.roll(np.roll(win, dy, 0), dx, 1), t) for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+        if s > score:
+            best, score = d, s
+    return best, score
+
+
+INK_MIN_SCORE = 0.6
+
+
+def read_durability(img: np.ndarray, lx: int, ly: int, lh: int) -> Tuple[Optional[int], int]:
+    """回傳 (耐久度, 認出幾個數字)。有任何一個字認不出來就是 (None, 0)，寧可再看一次也不要猜。"""
+    glyphs = durability_glyphs(img, lx, ly, lh)
+    if not glyphs:
         return None, 0
-    mask = _text_mask(img[y0:y1, x0:x1])
-    found = panel_reader().read(mask)
-    if not found:
-        return None, 0
-    return int("".join(d for _, d, _ in found)), len(found)
+    digits = []
+    for g in glyphs:
+        d, s = classify_ink(g)
+        if s < INK_MIN_SCORE:
+            return None, 0
+        digits.append(d)
+    return int("".join(digits)), len(digits)
 
 
 def _color_masks(img: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
