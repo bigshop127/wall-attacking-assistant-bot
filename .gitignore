@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+# 使用者本機資料
+config.json
+config.json.tmp
+app_log.txt
+debug/
+dist/
+_build_lang.py

@@ -1,0 +1,160 @@
+"""看畫面的測試：tests/fixtures 是 2026-12-01 真遊戲的截圖（無損 WebP，聊天框塗黑）。
+
+    python -m unittest discover -s tests
+"""
+import os
+import sys
+import unittest
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import vision as V  # noqa: E402
+
+FIX = os.path.join(HERE, "fixtures")
+
+
+def load(name: str) -> np.ndarray:
+    return np.asarray(Image.open(os.path.join(FIX, name + ".webp")).convert("RGB"))
+
+
+class TopCoords(unittest.TestCase):
+    def test_reads_coordinates(self):
+        cases = {"map_far": (735, 260), "map_idle": (864, 119), "map_marching": (864, 119),
+                 "map_after_jump": (864, 118), "other_city": (868, 121), "own_city": (866, 118),
+                 "panel_en_wall_down": (864, 118), "inner_tile_zh": (862, 120), "panel_zh_protected": (861, 119)}
+        for name, want in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(V.read_top_coords(load(name)), want)
+
+    def test_none_when_covered(self):
+        for name in ("city_view", "dialog_team1", "input_box"):
+            with self.subTest(name=name):
+                self.assertIsNone(V.read_top_coords(load(name)))
+
+    def test_wrong_size(self):
+        self.assertIsNone(V.read_top_coords(np.zeros((360, 640, 3), np.uint8)))
+
+
+class CastlePanel(unittest.TestCase):
+    def test_attack_panel(self):
+        p = V.find_castle_panel(load("panel_en_red_left"))
+        self.assertIsNotNone(p)
+        self.assertEqual((p.lang, p.button, p.side, p.durability), ("en", "red", "left", 1304617303))
+        self.assertTrue(p.attackable)
+        self.assertFalse(p.wall_down)
+        x, y = p.button_xy
+        self.assertTrue(400 < x < 500 and 550 < y < 610)
+
+    def test_durability_13m(self):
+        p = V.find_castle_panel(load("panel_en_13m"))
+        self.assertEqual(p.durability, 13792108)
+
+    def test_wall_down(self):
+        for name, side in (("panel_en_wall_down", "right"), ("panel_en_wall_down_left", "left")):
+            with self.subTest(name=name):
+                p = V.find_castle_panel(load(name))
+                self.assertEqual((p.durability, p.digits, p.button, p.side), (0, 1, "red", side))
+                self.assertTrue(p.wall_down)
+                self.assertFalse(p.attackable)
+
+    def test_protection(self):
+        for name, lang in (("panel_zh_protected", "zh"), ("panel_en_protected", "en")):
+            with self.subTest(name=name):
+                p = V.find_castle_panel(load(name))
+                self.assertEqual((p.lang, p.button, p.durability), (lang, "yellow", 1648000000))
+                self.assertFalse(p.attackable)
+
+    def test_not_castle(self):
+        """內圈格（守軍數量）、別人主城（有紅色 Attack！）、自己主城、一般地圖都不能當成城堡面板。"""
+        for name in ("inner_tile_zh", "other_city", "own_city", "map_idle", "map_after_jump", "dialog_team1", "city_view"):
+            with self.subTest(name=name):
+                self.assertIsNone(V.find_castle_panel(load(name)))
+
+
+class AnyPanel(unittest.TestCase):
+    def test_panels_found(self):
+        for name in ("panel_en_red_left", "panel_en_wall_down", "panel_zh_protected", "inner_tile_zh", "other_city", "own_city"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(V.find_any_panel(load(name)))
+
+    def test_no_panel(self):
+        for name in ("map_idle", "map_far", "map_marching", "map_after_jump", "dialog_team1", "city_view"):
+            with self.subTest(name=name):
+                self.assertIsNone(V.find_any_panel(load(name)))
+
+    def test_close_point_outside_panel(self):
+        """關面板的點一定在面板外面，也不能點到別人主城面板上的 Attack (990,294)。"""
+        for name in ("panel_en_red_left", "panel_en_wall_down", "inner_tile_zh", "other_city", "own_city"):
+            with self.subTest(name=name):
+                sx, sy = V.find_any_panel(load(name))
+                cx, cy = V.close_point(sx)
+                self.assertFalse(sx - 355 <= cx <= sx + 90, (name, sx, cx))
+        self.assertEqual(V.close_point(V.find_any_panel(load("other_city"))[0]), (250, 450))
+
+
+class AttackDialog(unittest.TestCase):
+    def test_dialog(self):
+        d = V.find_attack_dialog(load("dialog_team1"))
+        self.assertIsNotNone(d)
+        self.assertEqual(d.selected, 1)
+        self.assertTrue(all(not c["busy"] for c in d.cards.values()))
+        x, y = d.attack_xy
+        self.assertTrue(580 < x < 670 and 230 < y < 275)
+
+    def test_pressed_button_not_ready(self):
+        self.assertIsNone(V.find_attack_dialog(load("dialog_pressed")))
+
+    def test_cards_busy_and_selected(self):
+        cards = V.dialog_cards(load("dialog_pressed"))
+        self.assertEqual([t for t, c in cards.items() if c["busy"]], [1, 2, 3])
+        self.assertEqual([t for t, c in cards.items() if c["selected"]], [4])
+
+    def test_no_dialog_on_map_or_attack_panel(self):
+        for name in ("map_idle", "panel_en_red_left", "other_city"):
+            with self.subTest(name=name):
+                self.assertIsNone(V.find_attack_dialog(load(name)))
+
+
+class Teams(unittest.TestCase):
+    def test_marching(self):
+        self.assertEqual(set(V.team_status(load("map_marching")).values()), {"busy"})
+
+    def test_idle(self):
+        self.assertEqual(set(V.team_status(load("map_idle")).values()), {"idle"})
+
+
+class InputBox(unittest.TestCase):
+    def test_input_box(self):
+        self.assertTrue(V.input_box_open(load("input_box")))
+        self.assertFalse(V.input_box_open(load("map_idle")))
+
+
+class Helpers(unittest.TestCase):
+    def test_runs(self):
+        self.assertEqual(V.runs(np.array([0, 1, 1, 0, 1, 0, 0, 1], bool)), [(1, 2), (4, 4), (7, 7)])
+        self.assertEqual(V.runs(np.array([1, 0, 1], bool), min_gap=2), [(0, 2)])
+
+    def test_components(self):
+        m = np.zeros((10, 10), bool)
+        m[1:3, 1:4] = True
+        m[6:9, 6:8] = True
+        m[2:6, 3] = True        # 把兩塊之間連起來的一條
+        m[5, 3:7] = True
+        boxes = V.components(m)
+        self.assertEqual(len(boxes), 1)
+        self.assertEqual(boxes[0][:4], (1, 1, 7, 8))
+
+    def test_ncc_finds_patch(self):
+        rng = np.random.default_rng(1)
+        g = rng.uniform(0, 255, (80, 120)).astype(np.float32)
+        t = g[30:45, 50:75].copy()
+        s, x, y = V.best_match(g, t)
+        self.assertEqual((x, y), (50, 30))
+        self.assertAlmostEqual(s, 1.0, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

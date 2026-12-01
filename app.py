@@ -1,0 +1,407 @@
+"""攻城牆輔助器（Wall-Attacking Assistant Bot）——Infinity Kingdom 反覆攻擊城牆，背景操控 BlueStacks。
+
+  ▶ 開始   自動找主城 → 找離主城最近的城牆格 → 有空閒的隊伍就出兵；城牆破了（第二階段）或保護期就等下一輪
+  ■ 停止   或按 F8（不用切到這個視窗）
+設定、記錄都放在程式旁邊：config.json、app_log.txt、debug\\（看不懂的畫面截圖）。
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import messagebox, ttk
+from typing import Optional
+
+import i18n
+from i18n import tr
+
+APP_DIR = i18n.app_dir()
+CONFIG_PATH = os.path.join(APP_DIR, "config.json")
+LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
+DEBUG_DIR = os.path.join(APP_DIR, "debug")
+VERSION = "1.0.0"
+VK_F8 = 0x77
+
+
+def load_config() -> dict:
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(cfg: dict) -> None:
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, CONFIG_PATH)
+
+
+def parse_xy(text: str):
+    parts = [p for p in text.replace("，", ",").replace(" ", ",").split(",") if p]
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        return None
+    return int(parts[0]), int(parts[1])
+
+
+def f8_pressed() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        return bool(ctypes.windll.user32.GetAsyncKeyState(VK_F8) & 0x8000)
+    except Exception:
+        return False
+
+
+class App:
+    def __init__(self, root: tk.Tk, autostart: bool = False) -> None:
+        self.root = root
+        self.cfg = load_config()
+        self.q: "queue.Queue[tuple]" = queue.Queue()
+        self.worker: Optional[threading.Thread] = None
+        self.stop_event = threading.Event()
+        self.widgets = {}
+
+        root.resizable(True, True)
+        try:
+            root.iconbitmap(os.path.join(getattr(sys, "_MEIPASS", APP_DIR), "icon.ico"))
+        except tk.TclError:
+            pass
+
+        self.v_serial = tk.StringVar(value=self.cfg.get("serial", "127.0.0.1:5555"))
+        teams = self.cfg.get("teams", [1, 2, 3, 4])
+        self.v_teams = {t: tk.BooleanVar(value=t in teams) for t in (1, 2, 3, 4)}
+        tgt = self.cfg.get("target")
+        self.v_target = tk.StringVar(value=f"{tgt[0]},{tgt[1]}" if tgt else "")
+        self.v_auto = tk.BooleanVar(value=self.cfg.get("auto_target", True))
+        self.v_poll = tk.StringVar(value=str(self.cfg.get("wait_poll", 20)))
+        self.v_rounds = tk.StringVar(value=str(self.cfg.get("max_rounds", 0)))
+        self.v_lang = tk.StringVar(value="English" if i18n.LANG == "en" else "中文")
+        self.v_state = tk.StringVar()
+        self.v_stats = tk.StringVar()
+
+        self.build()
+        self.retext()
+        self.root.after(100, self.pump)
+        self.root.after(60, self.watch_f8)
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if autostart:
+            self.root.after(800, self.start)
+
+    # ------------------------------------------------------------ 版面
+    def build(self) -> None:
+        pad = {"padx": 8, "pady": 4}
+        W = self.widgets
+        top = ttk.Frame(self.root)
+        top.pack(fill="x", **pad)
+        W["lang_lbl"] = ttk.Label(top)
+        W["lang_lbl"].pack(side="right")
+        lang = ttk.Combobox(top, textvariable=self.v_lang, values=["中文", "English"], width=8, state="readonly")
+        lang.pack(side="right", padx=4)
+        lang.bind("<<ComboboxSelected>>", lambda e: self.change_lang())
+        W["title"] = ttk.Label(top, font=("Microsoft JhengHei UI", 13, "bold"))
+        W["title"].pack(side="left")
+
+        dev = ttk.LabelFrame(self.root)
+        dev.pack(fill="x", **pad)
+        W["dev"] = dev
+        W["serial_lbl"] = ttk.Label(dev)
+        W["serial_lbl"].grid(row=0, column=0, sticky="w", padx=6, pady=4)
+        ttk.Entry(dev, textvariable=self.v_serial, width=18).grid(row=0, column=1, sticky="w")
+        W["test"] = ttk.Button(dev, command=self.test_connection)
+        W["test"].grid(row=0, column=2, padx=6)
+
+        tm = ttk.LabelFrame(self.root)
+        tm.pack(fill="x", **pad)
+        W["teams"] = tm
+        for i, t in enumerate((1, 2, 3, 4)):
+            cb = ttk.Checkbutton(tm, variable=self.v_teams[t])
+            cb.grid(row=0, column=i, padx=8, pady=4, sticky="w")
+            W[f"team{t}"] = cb
+        W["teams_hint"] = ttk.Label(tm, foreground="#666")
+        W["teams_hint"].grid(row=1, column=0, columnspan=4, sticky="w", padx=6, pady=(0, 4))
+
+        tg = ttk.LabelFrame(self.root)
+        tg.pack(fill="x", **pad)
+        W["tgt"] = tg
+        W["auto"] = ttk.Checkbutton(tg, variable=self.v_auto)
+        W["auto"].grid(row=0, column=0, columnspan=3, sticky="w", padx=6, pady=2)
+        W["target_lbl"] = ttk.Label(tg)
+        W["target_lbl"].grid(row=1, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(tg, textvariable=self.v_target, width=12).grid(row=1, column=1, sticky="w")
+        W["home_lbl"] = ttk.Label(tg, foreground="#666")
+        W["home_lbl"].grid(row=1, column=2, sticky="w", padx=8)
+        W["poll_lbl"] = ttk.Label(tg)
+        W["poll_lbl"].grid(row=2, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(tg, textvariable=self.v_poll, width=6).grid(row=2, column=1, sticky="w")
+        W["rounds_lbl"] = ttk.Label(tg)
+        W["rounds_lbl"].grid(row=3, column=0, sticky="w", padx=6, pady=(2, 6))
+        ttk.Entry(tg, textvariable=self.v_rounds, width=6).grid(row=3, column=1, sticky="w")
+
+        run = ttk.Frame(self.root)
+        run.pack(fill="x", **pad)
+        W["start"] = ttk.Button(run, command=self.start)
+        W["start"].pack(side="left")
+        W["stop"] = ttk.Button(run, command=self.stop, state="disabled")
+        W["stop"].pack(side="left", padx=6)
+        W["f8"] = ttk.Label(run, foreground="#a00")
+        W["f8"].pack(side="left", padx=6)
+
+        st = ttk.Frame(self.root)
+        st.pack(fill="x", **pad)
+        ttk.Label(st, textvariable=self.v_state, font=("Microsoft JhengHei UI", 11, "bold")).pack(anchor="w")
+        ttk.Label(st, textvariable=self.v_stats).pack(anchor="w")
+
+        lf = ttk.Frame(self.root)
+        lf.pack(fill="both", expand=True, **pad)
+        self.logbox = tk.Text(lf, height=14, width=70, state="disabled", wrap="word")
+        sb = ttk.Scrollbar(lf, command=self.logbox.yview)
+        self.logbox.configure(yscrollcommand=sb.set)
+        self.logbox.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+    def retext(self) -> None:
+        W = self.widgets
+        self.root.title(tr("攻城牆輔助器", "Wall-Attacking Assistant") + f"  v{VERSION}")
+        W["title"].configure(text=tr("攻城牆輔助器（Infinity Kingdom）", "Wall-Attacking Assistant (Infinity Kingdom)"))
+        W["lang_lbl"].configure(text=tr("語言", "Language"))
+        W["dev"].configure(text=tr("模擬器", "Emulator"))
+        W["serial_lbl"].configure(text=tr("ADB 位址", "ADB address"))
+        W["test"].configure(text=tr("測試連線", "Test connection"))
+        W["teams"].configure(text=tr("要派哪幾隊", "Teams to use"))
+        for t in (1, 2, 3, 4):
+            W[f"team{t}"].configure(text=tr(f"第 {t} 隊", f"Team {t}"))
+        W["teams_hint"].configure(text=tr("只派勾選的隊伍；行軍中的會等它回來再派。",
+                                          "Only ticked teams are sent; marching teams are sent again once they're back."))
+        W["tgt"].configure(text=tr("目標", "Target"))
+        W["auto"].configure(text=tr("每次開始都自動找離主城最近的城牆格", "Find the wall tile nearest your city every time I start"))
+        W["target_lbl"].configure(text=tr("目標格座標 X,Y", "Target tile X,Y"))
+        W["poll_lbl"].configure(text=tr("等下一輪時每幾秒看一次", "While waiting, check every (seconds)"))
+        W["rounds_lbl"].configure(text=tr("打完幾輪就停（0＝不限）", "Stop after N rounds (0 = no limit)"))
+        W["start"].configure(text=tr("▶ 開始", "▶ Start"))
+        W["stop"].configure(text=tr("■ 停止", "■ Stop"))
+        W["f8"].configure(text=tr("F8＝緊急停止", "F8 = emergency stop"))
+        home = self.cfg.get("home")
+        W["home_lbl"].configure(text=tr(f"主城 {home[0]},{home[1]}", f"Your city {home[0]},{home[1]}") if home else "")
+        if not self.v_state.get() or self.worker is None:
+            self.v_state.set(tr("待命", "Ready"))
+        self.show_stats(None)
+
+    def change_lang(self) -> None:
+        lang = "en" if self.v_lang.get() == "English" else "zh"
+        i18n.set_lang(lang)
+        self.cfg["language"] = lang
+        self.persist()
+        self.retext()
+
+    # ------------------------------------------------------------ 記錄
+    def log(self, msg: str) -> None:
+        self.q.put(("log", msg))
+
+    def _append(self, msg: str) -> None:
+        line = time.strftime("%H:%M:%S ") + msg
+        self.logbox.configure(state="normal")
+        self.logbox.insert("end", line + "\n")
+        if int(self.logbox.index("end-1c").split(".")[0]) > 2000:
+            self.logbox.delete("1.0", "500.0")
+        self.logbox.see("end")
+        self.logbox.configure(state="disabled")
+        try:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d ") + line + "\n")
+        except OSError:
+            pass
+
+    def show_stats(self, stats) -> None:
+        if stats is None:
+            self.v_stats.set("")
+            return
+        dur = "?" if stats.durability is None else f"{stats.durability:,}"
+        self.v_stats.set(tr(f"已出兵 {stats.attacks} 次　已打完 {stats.rounds} 輪　城牆耐久度 {dur}",
+                            f"Attacks sent {stats.attacks}   Rounds done {stats.rounds}   Wall durability {dur}"))
+
+    def pump(self) -> None:
+        try:
+            while True:
+                kind, payload = self.q.get_nowait()
+                if kind == "log":
+                    self._append(payload)
+                elif kind == "stats":
+                    self.v_state.set(payload.state)
+                    self.show_stats(payload)
+                elif kind == "done":
+                    self.finish(payload)
+                elif kind == "info":
+                    messagebox.showinfo(tr("攻城牆輔助器", "Wall-Attacking Assistant"), payload)
+        except queue.Empty:
+            pass
+        self.root.after(100, self.pump)
+
+    def watch_f8(self) -> None:
+        if self.worker is not None and f8_pressed() and not self.stop_event.is_set():
+            self.log(tr("按了 F8，緊急停止", "F8 pressed, emergency stop"))
+            self.stop()
+        self.root.after(60, self.watch_f8)
+
+    # ------------------------------------------------------------ 設定
+    def read_form(self) -> Optional[dict]:
+        teams = [t for t in (1, 2, 3, 4) if self.v_teams[t].get()]
+        if not teams:
+            messagebox.showwarning("", tr("至少要勾一隊。", "Tick at least one team."))
+            return None
+        target = None
+        if self.v_target.get().strip():
+            target = parse_xy(self.v_target.get())
+            if target is None:
+                messagebox.showwarning("", tr("目標格座標請填成「864,119」這樣。", "Type the target tile like \"864,119\"."))
+                return None
+        if not self.v_auto.get() and target is None:
+            messagebox.showwarning("", tr("沒有勾自動找目標，就要填目標格座標。",
+                                          "Type a target tile, or tick automatic target finding."))
+            return None
+        try:
+            poll = max(5.0, float(self.v_poll.get()))
+            rounds = max(0, int(self.v_rounds.get()))
+        except ValueError:
+            messagebox.showwarning("", tr("秒數和輪數要填數字。", "Seconds and rounds must be numbers."))
+            return None
+        self.cfg.update({"serial": self.v_serial.get().strip() or "127.0.0.1:5555", "teams": teams,
+                         "target": list(target) if target else None, "auto_target": bool(self.v_auto.get()),
+                         "wait_poll": poll, "max_rounds": rounds})
+        self.persist()
+        return self.cfg
+
+    def persist(self) -> None:
+        try:
+            save_config(self.cfg)
+        except OSError as e:
+            self._append(tr(f"存設定失敗：{e}", f"Couldn't save settings: {e}"))
+
+    # ------------------------------------------------------------ 執行
+    def make_device(self):
+        from adb_io import AdbDevice
+        return AdbDevice(self.cfg.get("serial", "127.0.0.1:5555"))
+
+    def test_connection(self) -> None:
+        if self.read_form() is None:
+            return
+
+        def work():
+            import vision as V
+            from adb_io import AdbError
+            try:
+                dev = self.make_device()
+                img = dev.screenshot()
+                c = V.read_top_coords(img)
+                w, h = dev.dev_size
+                msg = tr(f"連上 {dev.serial}（{w}×{h}）。", f"Connected to {dev.serial} ({w}x{h}).")
+                if w * 9 != h * 16:
+                    msg += tr("\n模擬器解析度不是 16:9，請改成 1280×720。", "\nThe emulator isn't 16:9 - set it to 1280x720.")
+                msg += (tr(f"\n目前鏡頭座標 {c[0]},{c[1]}。", f"\nCamera is at {c[0]},{c[1]}.") if c else
+                        tr("\n讀不到上方座標：請讓遊戲停在世界地圖上。", "\nCan't read the map coordinates - leave the game on the world map."))
+                self.q.put(("info", msg))
+            except AdbError as e:
+                self.q.put(("info", adb_message(e)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def start(self) -> None:
+        if self.worker is not None:
+            return
+        cfg = self.read_form()
+        if cfg is None:
+            return
+        from bot import Bot, Settings
+        s = Settings(teams=cfg["teams"], home=tuple(cfg["home"]) if cfg.get("home") else None,
+                     target=tuple(cfg["target"]) if cfg.get("target") else None, auto_target=cfg["auto_target"],
+                     wait_poll=cfg["wait_poll"], max_rounds=cfg["max_rounds"])
+        self.stop_event = threading.Event()
+        self.widgets["start"].configure(state="disabled")
+        self.widgets["stop"].configure(state="normal")
+        self.v_state.set(tr("啟動中…", "Starting…"))
+        self.log(tr("開始", "Start"))
+
+        def work():
+            from adb_io import AdbError
+            from bot import StopBot
+            bot = None
+            result = ("ok", "")
+            try:
+                bot = Bot(self.make_device(), s, log=self.log, stop_event=self.stop_event, debug_dir=DEBUG_DIR,
+                          on_stats=lambda st: self.q.put(("stats", st)))
+                bot.run()
+            except StopBot as e:
+                result = ("stop", e.reason + (tr(f"\n截圖：{e.shot}", f"\nScreenshot: {e.shot}") if e.shot else ""))
+            except AdbError as e:
+                result = ("error", adb_message(e))
+            except Exception as e:  # 不讓背景執行緒默默死掉
+                import traceback
+                traceback.print_exc()
+                result = ("error", f"{type(e).__name__}: {e}")
+            finally:
+                if bot is not None:
+                    self.cfg["home"] = list(bot.s.home) if bot.s.home else None
+                    if bot.s.target:
+                        self.cfg["target"] = list(bot.s.target)
+                self.q.put(("done", result))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        self.v_state.set(tr("停止中…", "Stopping…"))
+
+    def finish(self, result) -> None:
+        kind, msg = result
+        self.worker = None
+        self.persist()
+        tgt = self.cfg.get("target")
+        if tgt:
+            self.v_target.set(f"{tgt[0]},{tgt[1]}")
+        self.widgets["start"].configure(state="normal")
+        self.widgets["stop"].configure(state="disabled")
+        self.retext()
+        if kind == "stop":
+            self.log(msg)
+            self.v_state.set(msg.splitlines()[0])
+            if not self.stop_event.is_set():       # 不是使用者自己按停：跳出來提醒
+                messagebox.showwarning(tr("攻城牆輔助器", "Wall-Attacking Assistant"), msg)
+        elif kind == "error":
+            self.log(msg)
+            self.v_state.set(tr("出錯停止", "Stopped on an error"))
+            messagebox.showerror(tr("攻城牆輔助器", "Wall-Attacking Assistant"), msg)
+        else:
+            self.v_state.set(tr("待命", "Ready"))
+
+    def on_close(self) -> None:
+        self.stop_event.set()
+        self.root.destroy()
+
+
+def adb_message(e: Exception) -> str:
+    text = str(e)
+    if text == "adb_missing":
+        return tr("找不到 adb.exe。請確認 BlueStacks 有裝在預設位置，或安裝 Android Platform-Tools。",
+                  "adb.exe not found. Make sure BlueStacks is installed in its default folder, or install Android Platform-Tools.")
+    if text == "no_emulator":
+        return tr("連不到模擬器。請確認 BlueStacks 有開，而且「設定 → 進階 → Android 偵錯橋（ADB）」已打開。",
+                  "Can't reach the emulator. Make sure BlueStacks is running and Settings → Advanced → Android Debug Bridge (ADB) is on.")
+    return tr(f"adb 出錯：{text}", f"adb error: {text}")
+
+
+def main() -> None:
+    root = tk.Tk()
+    App(root, autostart="--autostart" in sys.argv)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,308 @@
+"""主流程測試：用真遊戲截圖拼出一個「假遊戲」，照點擊位置切換畫面，檢查輔助器每一步點對地方。
+
+    python -m unittest discover -s tests
+"""
+import os
+import sys
+import threading
+import unittest
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import bot as B  # noqa: E402
+import vision as V  # noqa: E402
+
+FIX = os.path.join(HERE, "fixtures")
+_cache = {}
+
+
+def load(name: str) -> np.ndarray:
+    if name not in _cache:
+        _cache[name] = np.asarray(Image.open(os.path.join(FIX, name + ".webp")).convert("RGB"))
+    return _cache[name].copy()
+
+
+_digits = {d: np.asarray(Image.open(os.path.join(ROOT, "templates", "top_digits", f"{d}.png")).convert("L")) > 127
+           for d in "0123456789"}
+
+
+def render_coords(img: np.ndarray, xy) -> np.ndarray:
+    """把上方座標列的數字換成 xy（用數字樣板畫上去）。"""
+    img = img.copy()
+    img[19:37, 550:630] = (40, 50, 70)
+    img[19:37, 633:712] = (40, 50, 70)
+    for start, val in ((556, xy[0]), (640, xy[1])):
+        for i, ch in enumerate(str(val)):
+            t = _digits[ch]
+            h, w = t.shape
+            x = start + 12 * i
+            img[21:21 + h, x:x + w][t] = (255, 255, 255)
+    return img
+
+
+def near(a, b, tol=6):
+    return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
+
+
+CASTLE = {(x, y) for x in range(861, 865) for y in range(118, 122)}
+OUTER = {p for p in CASTLE if p[0] in (861, 864) or p[1] in (118, 121)}
+
+
+class FakeGame:
+    """畫面狀態機。phase 決定點城堡外圈格時出哪一種面板：attack / wall_down / protected。"""
+
+    def __init__(self, camera=(864, 119), home=(866, 118), phase="attack"):
+        self.camera = camera
+        self.home = home
+        self.phase = phase
+        self.state = "map"
+        self.selected = 1
+        self.busy = set()
+        self.typed = []
+        self.field = None
+        self.sent = []
+        self.forbidden = []          # 不該發生的點擊
+        self.taps = []
+        self.panel_img = None
+        self.in_city = False
+
+    # -- 畫面 --
+    def screenshot(self):
+        if self.state == "map":
+            return render_coords(load("map_idle"), self.camera)
+        if self.state == "input":
+            return load("input_box")
+        if self.state == "panel":
+            return self.panel_img
+        if self.state == "other":
+            return render_coords(load("other_city"), self.camera)
+        if self.state == "city":
+            return load("city_view")
+        if self.state == "dialog":
+            img = load("dialog_team1")
+            col = img[52:142, 224:236].copy()           # 第 1 隊卡片的亮白右框
+            plain = img[197:287, 224:236].copy()        # 第 2 隊（沒選）的右框
+            for t, top in V.DIALOG_CARD_TOPS.items():
+                img[top + 30:top + 120, 224:236] = col if t == self.selected else plain
+            return img
+        raise AssertionError(self.state)
+
+    def _panel_for(self):
+        if self.phase == "attack":
+            return load("panel_en_red_left")
+        if self.phase == "wall_down":
+            return load("panel_en_wall_down_left")
+        return load("panel_en_protected")
+
+    # -- 動作 --
+    def tap(self, x, y):
+        p = (x, y)
+        self.taps.append(p)
+        if self.state == "map":
+            if near(p, B.X_FIELD) or near(p, B.Y_FIELD):
+                self.field = "x" if near(p, B.X_FIELD) else "y"
+                self.state = "input"
+            elif near(p, B.JUMP_PIN):
+                if len(self.typed) >= 2:
+                    self.camera = (self.typed[-2], self.typed[-1])
+            elif near(p, B.HOME_BUTTON):
+                if self.camera == self.home:
+                    self.state = "city"
+                else:
+                    self.camera = self.home
+            elif near(p, B.TILE_TAP):
+                if self.camera in OUTER:
+                    self.panel_img = self._panel_for()
+                    self.state = "panel"
+                elif self.camera in CASTLE:
+                    pass                     # 內圈格：這個假遊戲不開面板
+                else:
+                    self.state = "other"     # 別人主城（有紅色 Attack，絕對不能按）
+        elif self.state == "input":
+            if near(p, B.INPUT_OK, 30):
+                self.state = "map"
+        elif self.state == "city":
+            if near(p, B.HOME_BUTTON):
+                self.state = "map"
+        elif self.state == "other":
+            if near(p, (990, 294), 70):                      # 別人主城面板上的紅色 Attack
+                self.forbidden.append(("other_city_attack", p))
+            self.state = "map"
+        elif self.state == "panel":
+            panel = V.find_castle_panel(self.panel_img)
+            if near(p, panel.button_xy, 40):
+                if panel.button != "red" or panel.wall_down:
+                    self.forbidden.append(("pressed_" + self.phase, p))
+                self.state = "dialog"
+            else:
+                self.state = "map"
+        elif self.state == "dialog":
+            for t, c in V.DIALOG_CARD_CENTERS.items():
+                if near(p, c, 40):
+                    self.selected = t
+                    return
+            if near(p, (622, 252), 40):
+                self.sent.append(self.selected)
+                self.state = "map"
+            else:
+                self.state = "map"
+
+    def keys(self, *codes):
+        pass
+
+    def text(self, s):
+        if self.field == "x":
+            self.typed = [int(s)]
+        else:
+            self.typed = self.typed[:1] + [int(s)]
+
+
+class Harness:
+    def __init__(self, game, settings, stop_after_waits=1, max_sleeps=4000):
+        self.game = game
+        self.stop = threading.Event()
+        self.logs = []
+        self.waits = 0
+        self.sleeps = 0
+        self.t = 0.0
+        self.stop_after_waits = stop_after_waits
+        self.max_sleeps = max_sleeps
+        self.bot = B.Bot(game, settings, log=self.logs.append, stop_event=self.stop, sleep=self.sleep, now=self.now)
+
+    def now(self):
+        return self.t
+
+    def sleep(self, sec):
+        self.t += sec
+        self.sleeps += 1
+        if sec >= 5:                       # 等下一輪的那種長等待
+            self.waits += 1
+            if self.waits >= self.stop_after_waits:
+                self.stop.set()
+        if self.sleeps > self.max_sleeps:
+            raise AssertionError("bot looped too long")
+
+    def run(self):
+        try:
+            self.bot.run()
+        except B.StopBot as e:
+            return e
+        return None
+
+
+class AttackFlow(unittest.TestCase):
+    def test_sends_attacks_then_stops_when_wall_down(self):
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 3 and game.phase == "attack":
+                game.phase = "wall_down"
+        game.tap = tap
+        h.run()
+        self.assertEqual(len(game.sent), 3)
+        self.assertEqual(game.forbidden, [])
+        self.assertEqual(h.bot.stats.rounds, 1)
+        self.assertTrue(any("城牆已破" in m or "wall is down" in m for m in h.logs))
+
+    def test_protection_waits_without_pressing(self):
+        game = FakeGame(phase="protected")
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False), stop_after_waits=3)
+        h.run()
+        self.assertEqual(game.sent, [])
+        self.assertEqual(game.forbidden, [])
+        self.assertGreaterEqual(h.waits, 3)
+
+    def test_round_resumes_after_protection(self):
+        game = FakeGame(phase="protected")
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False), stop_after_waits=99)
+        orig = h.sleep
+
+        def sleep(sec):
+            orig(sec)
+            if h.waits == 2:
+                game.phase = "attack"
+            if len(game.sent) >= 2:
+                h.stop.set()
+        h.bot._sleep = sleep
+        h.run()
+        self.assertGreaterEqual(len(game.sent), 2)
+        self.assertEqual(game.forbidden, [])
+
+    def test_only_selected_team_is_sent(self):
+        game = FakeGame()
+        h = Harness(game, B.Settings(teams=[3], target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 2:
+                h.stop.set()
+        game.tap = tap
+        h.run()
+        self.assertEqual(game.sent, [3, 3])
+
+    def test_jumps_when_camera_elsewhere(self):
+        game = FakeGame(camera=(735, 260))
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if game.sent:
+                h.stop.set()
+        game.tap = tap
+        h.run()
+        self.assertEqual(game.camera, (864, 119))
+        self.assertEqual(len(game.sent), 1)
+
+
+class Targeting(unittest.TestCase):
+    def test_finds_nearest_outer_tile_without_pressing_others(self):
+        game = FakeGame(camera=(735, 260), home=(866, 118))
+        h = Harness(game, B.Settings())
+        h.stop_after_waits = 99
+        h.bot.prepare()
+        self.assertEqual(h.bot.s.home, (866, 118))
+        self.assertEqual(h.bot.s.target, (864, 118))
+        self.assertEqual(game.forbidden, [])
+        self.assertEqual(game.sent, [])
+
+    def test_home_when_camera_already_home(self):
+        """鏡頭本來就在主城：按主城鈕會進城，要再按一次回世界地圖。"""
+        game = FakeGame(camera=(866, 118), home=(866, 118))
+        h = Harness(game, B.Settings())
+        self.assertEqual(h.bot.detect_home(), (866, 118))
+
+    def test_candidates_order(self):
+        b = B.Bot(FakeGame(), B.Settings(probe_radius=2))
+        c = b.candidates((10, 10))
+        self.assertEqual(len(c), 24)
+        self.assertEqual(c[:2], [(9, 10), (11, 10)])
+        self.assertNotIn((10, 10), c)
+
+
+class UnknownScreen(unittest.TestCase):
+    def test_stops_with_screenshot_on_unknown(self):
+        class Black(FakeGame):
+            def screenshot(self):
+                return np.zeros((720, 1280, 3), np.uint8)
+        import tempfile
+        d = tempfile.mkdtemp()
+        game = Black()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        h.bot.debug_dir = d
+        e = h.run()
+        self.assertIsNotNone(e)
+        self.assertTrue(e.shot and os.path.exists(e.shot))
+        self.assertEqual(game.sent, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

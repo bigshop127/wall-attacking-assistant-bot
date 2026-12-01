@@ -1,0 +1,472 @@
+"""看畫面：全部只用 numpy＋Pillow，對象是 BlueStacks 1280×720 的遊戲畫面（RGB uint8 陣列）。
+
+這裡只回答「畫面上有什麼」，不做任何點擊：
+  * read_top_coords   上方座標列「X: 864  Y: 119」→ (864, 119)；被視窗蓋住、在城裡時讀不到 → None
+  * find_castle_panel 城堡面板（找「Wall Durability／城牆耐久度」標籤）→ 標籤位置、耐久度數字、右邊按鈕的顏色與位置
+  * find_attack_dialog「Attack city／進攻城市」視窗的黃色 Attack 按鈕
+  * team_busy         左側四支隊伍哪幾隊在行軍（紅色交叉劍＋紅字 Mar…／行軍中）
+
+座標、顏色門檻都是 2026-12-01 在真遊戲（中文與英文介面）量的，量法寫在 DEVELOPMENT.md。
+"""
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+from PIL import Image
+
+SCREEN_W, SCREEN_H = 1280, 720
+
+
+def resource_dir() -> str:
+    """樣板所在的資料夾：原始碼執行時是本檔旁邊；打包成 exe 時是 exe 旁邊（build_exe.ps1 會把 templates 複製過去）。"""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+TEMPLATE_DIR = os.path.join(resource_dir(), "templates")
+
+
+# ------------------------------------------------------------------ 共用小工具
+def to_gray(img: np.ndarray) -> np.ndarray:
+    return (img[..., 0] * 0.299 + img[..., 1] * 0.587 + img[..., 2] * 0.114).astype(np.float32)
+
+
+def runs(mask_1d: np.ndarray, min_gap: int = 1) -> List[Tuple[int, int]]:
+    """一維布林陣列裡連續為 True 的區段 [(起, 迄)]（迄含）。間隔小於 min_gap 的兩段併成一段。"""
+    idx = np.flatnonzero(mask_1d)
+    out: List[Tuple[int, int]] = []
+    for i in idx:
+        i = int(i)
+        if out and i - out[-1][1] <= min_gap:
+            out[-1] = (out[-1][0], i)
+        else:
+            out.append((i, i))
+    return out
+
+
+def components(mask: np.ndarray) -> List[Tuple[int, int, int, int, int]]:
+    """二值圖的連通區塊（4 連通），回傳 [(x0, y0, x1, y1, 像素數)]。用逐列掃描＋合併，避免額外套件。"""
+    h, w = mask.shape
+    labels = np.zeros((h, w), dtype=np.int32)
+    parent = [0]
+
+    def find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    nxt = 1
+    for y in range(h):
+        row = mask[y]
+        if not row.any():
+            continue
+        for x0, x1 in runs(row):
+            above = labels[y - 1, x0:x1 + 1] if y > 0 else np.zeros(0, dtype=np.int32)
+            ids = {int(v) for v in above if v}
+            if not ids:
+                parent.append(nxt)
+                lab = nxt
+                nxt += 1
+            else:
+                roots = sorted({find(i) for i in ids})
+                lab = roots[0]
+                for r in roots[1:]:
+                    parent[r] = lab
+            labels[y, x0:x1 + 1] = lab
+    boxes: Dict[int, List[int]] = {}
+    ys, xs = np.nonzero(labels)
+    if len(ys) == 0:
+        return []
+    roots = np.array([find(int(v)) for v in range(nxt)], dtype=np.int32)
+    flat = roots[labels[ys, xs]]
+    for r in np.unique(flat):
+        sel = flat == r
+        bx, by = xs[sel], ys[sel]
+        boxes[int(r)] = [int(bx.min()), int(by.min()), int(bx.max()), int(by.max()), int(sel.sum())]
+    return [tuple(b) for b in boxes.values()]  # type: ignore[misc]
+
+
+def ncc_map(gray: np.ndarray, tmpl: np.ndarray) -> np.ndarray:
+    """正規化互相關（跟 OpenCV TM_CCOEFF_NORMED 一樣），用 FFT 算整張圖。回傳 (H-h+1, W-w+1) 的分數圖。"""
+    H, W = gray.shape
+    h, w = tmpl.shape
+    if h > H or w > W:
+        return np.zeros((0, 0), dtype=np.float32)
+    t = tmpl.astype(np.float64) - tmpl.mean()
+    tnorm = np.sqrt((t * t).sum())
+    if tnorm < 1e-6:
+        return np.zeros((H - h + 1, W - w + 1), dtype=np.float32)
+    g = gray.astype(np.float64)
+    fh, fw = H + h, W + w
+    F = np.fft.rfft2(g, (fh, fw))
+    T = np.fft.rfft2(t[::-1, ::-1], (fh, fw))
+    corr = np.fft.irfft2(F * T, (fh, fw))[h - 1:H, w - 1:W]
+    ii = np.pad(g, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    ii2 = np.pad(g * g, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+
+    def box(s: np.ndarray) -> np.ndarray:
+        return s[h:, w:] - s[:-h, w:] - s[h:, :-w] + s[:-h, :-w]
+
+    n = h * w
+    s1 = box(ii)
+    var = box(ii2) - s1 * s1 / n
+    den = np.sqrt(np.maximum(var, 0)) * tnorm
+    # 幾乎一片平的區域（標準差 < 3）不算：FFT 的捨入誤差會讓分數暴衝
+    ok = var > 9.0 * n
+    out = np.where(ok, corr / np.where(ok, den, 1.0), 0.0)
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+
+def best_match(gray: np.ndarray, tmpl: np.ndarray, region: Optional[Tuple[int, int, int, int]] = None
+               ) -> Tuple[float, int, int]:
+    """在 region=(x0, y0, x1, y1) 裡找最像 tmpl 的位置 → (分數, x, y)，x/y 是樣板左上角在整張圖的座標。"""
+    x0, y0 = 0, 0
+    if region is not None:
+        x0, y0, x1, y1 = region
+        x0, y0 = max(0, x0), max(0, y0)
+        gray = gray[y0:y1, x0:x1]
+    m = ncc_map(gray, tmpl)
+    if m.size == 0:
+        return 0.0, 0, 0
+    iy, ix = np.unravel_index(int(np.argmax(m)), m.shape)
+    return float(m[iy, ix]), int(ix) + x0, int(iy) + y0
+
+
+def load_png(path: str) -> np.ndarray:
+    return np.asarray(Image.open(path).convert("RGB"))
+
+
+# ------------------------------------------------------------------ 數字辨識（樣板比對，二值圖）
+class DigitReader:
+    """把一排字切成一個個字元再跟 0–9 樣板比。樣板是二值 PNG（白＝筆畫），名稱 0.png … 9.png。"""
+
+    def __init__(self, folder: str, height: int) -> None:
+        self.height = height
+        self.tmpl: Dict[str, np.ndarray] = {}
+        for d in "0123456789":
+            p = os.path.join(folder, f"{d}.png")
+            if os.path.exists(p):
+                self.tmpl[d] = np.asarray(Image.open(p).convert("L")) > 127
+
+    def classify(self, glyph: np.ndarray) -> Tuple[str, float]:
+        """glyph：二值圖（已裁成字元外框）。回傳 (最像的數字, 相似度 0–1)。"""
+        best, score = "?", 0.0
+        g = Image.fromarray((glyph * 255).astype(np.uint8))
+        for d, t in self.tmpl.items():
+            th, tw = t.shape
+            if abs(glyph.shape[1] - tw) > max(3, tw * 0.45):
+                continue
+            gi = np.asarray(g.resize((tw, th), Image.NEAREST)) > 127
+            inter = np.logical_and(gi, t).sum()
+            s = 2.0 * inter / max(1, gi.sum() + t.sum())
+            if s > score:
+                best, score = d, float(s)
+        return best, score
+
+    def read(self, mask: np.ndarray, min_score: float = 0.62, gap_split: int = 1) -> List[Tuple[int, str, float]]:
+        """mask：一列文字的二值圖。回傳 [(字元左邊 x, 數字, 分數)]，分數不夠或太小的（逗號、雜點）會被丟掉。"""
+        out = []
+        for x0, x1 in runs(mask.any(0), min_gap=gap_split):
+            col = mask[:, x0:x1 + 1]
+            rows = np.flatnonzero(col.any(1))
+            if len(rows) == 0:
+                continue
+            gh = rows[-1] - rows[0] + 1
+            if gh < self.height * 0.6:          # 逗號、雜點
+                continue
+            glyph = col[rows[0]:rows[-1] + 1]
+            d, s = self.classify(glyph)
+            if s >= min_score:
+                out.append((x0, d, s))
+        return out
+
+
+# ------------------------------------------------------------------ 上方座標列
+TOP_Y = (19, 37)            # 數字的上下範圍（實測 21–34，多留一點）
+TOP_X_SPAN = (550, 630)     # 「X:」後面的數字
+TOP_Y_SPAN = (633, 712)     # 「Y:」後面的數字
+
+
+def _white_mask(img: np.ndarray) -> np.ndarray:
+    a = img.astype(np.int16)
+    return (a.min(2) > 195) & ((a.max(2) - a.min(2)) < 45)
+
+
+_top_reader: Optional[DigitReader] = None
+_panel_reader: Optional[DigitReader] = None
+
+
+def top_reader() -> DigitReader:
+    global _top_reader
+    if _top_reader is None:
+        _top_reader = DigitReader(os.path.join(TEMPLATE_DIR, "top_digits"), height=14)
+    return _top_reader
+
+
+def panel_reader() -> DigitReader:
+    global _panel_reader
+    if _panel_reader is None:
+        _panel_reader = DigitReader(os.path.join(TEMPLATE_DIR, "panel_digits"), height=12)
+    return _panel_reader
+
+
+def _read_number(reader: DigitReader, mask: np.ndarray, max_gap: int) -> Optional[int]:
+    """把一段裡的數字接起來；字跟字之間隔太遠（不是同一個數字）就只取第一串。"""
+    found = reader.read(mask)
+    if not found:
+        return None
+    digits = [found[0]]
+    for item in found[1:]:
+        if item[0] - digits[-1][0] > max_gap:
+            break
+        digits.append(item)
+    return int("".join(d for _, d, _ in digits))
+
+
+def read_top_coords(img: np.ndarray) -> Optional[Tuple[int, int]]:
+    """世界地圖上方的鏡頭中心座標。讀不到（有視窗蓋住變暗、在城裡、畫面不對）就回 None。"""
+    if img.shape[0] != SCREEN_H or img.shape[1] != SCREEN_W:
+        return None
+    band = _white_mask(img[TOP_Y[0]:TOP_Y[1]])
+    vals = []
+    for x0, x1 in (TOP_X_SPAN, TOP_Y_SPAN):
+        v = _read_number(top_reader(), band[:, x0:x1], max_gap=16)
+        if v is None:
+            return None
+        vals.append(v)
+    return vals[0], vals[1]
+
+
+# ------------------------------------------------------------------ 座標輸入框
+def input_box_open(img: np.ndarray) -> bool:
+    """點上方 X／Y 座標後，Android 會在畫面最下面開一條白色輸入列（右邊有「確定／OK」）。"""
+    band = img[686:712, 660:1140].astype(np.int16)
+    return bool((band.min(2) > 235).mean() > 0.85)
+
+
+# ------------------------------------------------------------------ 任何地圖面板（城堡、別人主城、自己主城、內圈格…）
+# 所有點地圖跳出來的面板右上角都有「黃色星星＋藍色分享」兩個小旗子，星星在左、分享在右邊 45 px。
+# 實測：有面板 ≥0.96，沒有 ≤0.75。面板大約從星星左邊 355 px 到右邊 90 px。
+BADGE_MIN_SCORE = 0.88
+_badges: Optional[Tuple[np.ndarray, np.ndarray]] = None
+
+
+def find_any_panel(img: np.ndarray) -> Optional[Tuple[int, int]]:
+    """有面板就回傳星星旗子左上角 (x, y)。"""
+    global _badges
+    if _badges is None:
+        _badges = (to_gray(load_png(os.path.join(TEMPLATE_DIR, "badge_star.png"))),
+                   to_gray(load_png(os.path.join(TEMPLATE_DIR, "badge_share.png"))))
+    gray = to_gray(img)
+    s1, x, y = best_match(gray, _badges[0], (0, 0, SCREEN_W, 420))
+    if s1 < BADGE_MIN_SCORE:
+        return None
+    s2, x2, y2 = best_match(gray, _badges[1], (x + 30, max(0, y - 6), x + 80, y + 36))
+    if s2 < BADGE_MIN_SCORE or abs(x2 - x - 45) > 3 or abs(y2 - y) > 3:
+        return None
+    return x, y
+
+
+def close_point(star_x: int) -> Tuple[int, int]:
+    """關面板要點的地方（面板外面的地圖）：面板偏右就點左邊，偏左就點右邊。"""
+    return (250, 450) if star_x - 355 > 380 else (1000, 300)
+
+
+# ------------------------------------------------------------------ 城堡面板
+@dataclass
+class CastlePanel:
+    label_xy: Tuple[int, int]           # 「Wall Durability／城牆耐久度」標籤左上角
+    lang: str                           # 認出的是哪一種語言的標籤（en / zh）
+    durability: Optional[int]           # 城牆耐久度；讀不出來是 None
+    button: str                         # 右邊按鈕：red＝攻擊、yellow＝宣戰（保護期）、none＝沒找到
+    button_xy: Optional[Tuple[int, int]]  # 右邊按鈕中心
+    side: str                           # 面板在畫面左半還是右半（關面板要點另一邊）
+    score: float = 0.0
+    digits: int = 0                     # 耐久度認出幾個數字（「0」只有 1 個；用來確認真的是 0，不是認漏）
+
+    @property
+    def wall_down(self) -> bool:
+        """城牆已破（第一階段結束）：耐久度就是一個「0」。"""
+        return self.durability == 0 and self.digits == 1
+
+    @property
+    def attackable(self) -> bool:
+        return self.button == "red" and (self.durability or 0) > 0
+
+
+_label_tmpls: Optional[Dict[str, np.ndarray]] = None
+
+
+def label_templates() -> Dict[str, np.ndarray]:
+    global _label_tmpls
+    if _label_tmpls is None:
+        _label_tmpls = {}
+        for lang in ("en", "zh"):
+            p = os.path.join(TEMPLATE_DIR, f"label_wall_{lang}.png")
+            if os.path.exists(p):
+                _label_tmpls[lang] = to_gray(load_png(p))
+    return _label_tmpls
+
+
+LABEL_MIN_SCORE = 0.75
+# 數值右緣＝標籤左緣＋268（中英文都量過）；數值那一列從標籤左緣＋120 開始找
+VALUE_DX = (120, 280)
+
+
+def _text_mask(img: np.ndarray) -> np.ndarray:
+    """面板上的字是藍灰色（約 74,113,156），底是淺藍（約 200,225,240）。"""
+    a = img.astype(np.int16)
+    return (a.max(2) < 185) & (a[..., 2] - a[..., 0] > 45)
+
+
+def read_durability(img: np.ndarray, lx: int, ly: int, lh: int) -> Tuple[Optional[int], int]:
+    """回傳 (耐久度, 認出幾個數字)。認不出來是 (None, 0)。"""
+    y0, y1 = ly - 3, ly + lh + 3
+    x0, x1 = lx + VALUE_DX[0], min(SCREEN_W, lx + VALUE_DX[1])
+    if y0 < 0 or y1 > img.shape[0] or x0 >= x1:
+        return None, 0
+    mask = _text_mask(img[y0:y1, x0:x1])
+    found = panel_reader().read(mask)
+    if not found:
+        return None, 0
+    return int("".join(d for _, d, _ in found)), len(found)
+
+
+def _color_masks(img: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    a = img.astype(np.int16)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    red = (r > 175) & (r - g > 85) & (r - b > 70) & (g < 125)
+    yellow = (r > 200) & (g > 150) & (b < 120) & (r - b > 110)
+    blue = (b > 190) & (b - r > 80) & (g > 110)
+    return red, yellow, blue
+
+
+def _big_blob(mask: np.ndarray, min_w: int, min_h: int, max_w: int = 400, max_h: int = 120
+              ) -> Optional[Tuple[int, int, int, int, int]]:
+    best = None
+    for c in components(mask):
+        x0, y0, x1, y1, n = c
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        if min_w <= w <= max_w and min_h <= h <= max_h and n > 0.45 * w * h:
+            if best is None or n > best[4]:
+                best = c
+    return best
+
+
+def find_castle_panel(img: np.ndarray) -> Optional[CastlePanel]:
+    """畫面上有沒有城堡外圈格子的面板。內圈格子（守軍數量）、別的建築、空地都會回 None。"""
+    gray = to_gray(img)
+    best = None
+    for lang, t in label_templates().items():
+        s, x, y = best_match(gray, t, (0, 60, SCREEN_W, 560))
+        if s >= LABEL_MIN_SCORE and (best is None or s > best[0]):
+            best = (s, x, y, lang, t.shape[0])
+    if best is None:
+        return None
+    s, lx, ly, lang, lh = best
+    dur, ndig = read_durability(img, lx, ly, lh)
+    # 按鈕列在標籤下方約 330–400 px、從標籤左邊往左 180 到往右 300 的範圍
+    bx0, by0 = max(0, lx - 180), min(SCREEN_H, ly + 300)
+    bx1, by1 = min(SCREEN_W, lx + 320), min(SCREEN_H, ly + 430)
+    sub = img[by0:by1, bx0:bx1]
+    button, bxy = "none", None
+    if sub.size:
+        red, yellow, _ = _color_masks(sub)
+        cands = []
+        for name, m in (("red", red), ("yellow", yellow)):
+            blob = _big_blob(m, 70, 25)
+            if blob:
+                cands.append((blob[4], name, blob))
+        if cands:
+            _, button, (x0, y0, x1, y1, _) = max(cands)
+            bxy = (bx0 + (x0 + x1) // 2, by0 + (y0 + y1) // 2)
+    side = "left" if lx + 60 < SCREEN_W // 2 else "right"
+    return CastlePanel((lx, ly), lang, dur, button, bxy, side, s, ndig)
+
+
+# ------------------------------------------------------------------ 進攻視窗
+@dataclass
+class AttackDialog:
+    attack_xy: Tuple[int, int]                  # 黃色 Attack／進攻 按鈕中心
+    refill_xy: Tuple[int, int]                  # 藍色 Refill／一鍵補兵 按鈕中心
+    cards: Dict[int, Dict[str, bool]] = field(default_factory=dict)   # 左邊隊伍卡片 {隊: {busy, selected}}
+
+    @property
+    def selected(self) -> Optional[int]:
+        for team, c in self.cards.items():
+            if c["selected"]:
+                return team
+        return None
+
+
+DIALOG_REGION = (250, 40, 1180, 660)
+# 進攻視窗左邊的隊伍卡片（I～IV）：卡片上緣 y、點卡片中間就選那一隊
+DIALOG_CARD_TOPS = {1: 22, 2: 167, 3: 312, 4: 457}
+DIALOG_CARD_CENTERS = {t: (120, top + 70) for t, top in DIALOG_CARD_TOPS.items()}
+
+
+def dialog_cards(img: np.ndarray) -> Dict[int, Dict[str, bool]]:
+    """選中的卡片右邊框是一條亮白（左邊框會被 Facebook 浮動鈕擋到，所以看右邊）；忙的卡片右上角有紅色交叉劍。"""
+    red, _, _ = _color_masks(img[:, :240])
+    a = img[:, :240].astype(np.int16)
+    out: Dict[int, Dict[str, bool]] = {}
+    for team, top in DIALOG_CARD_TOPS.items():
+        col = a[top + 30:top + 120, 224:236]
+        white = ((col.min(2) > 190) & ((col.max(2) - col.min(2)) < 70)).sum()
+        out[team] = {"busy": bool(red[top:top + 40, 190:232].sum() >= 6), "selected": bool(white >= 120)}
+    return out
+
+
+def find_attack_dialog(img: np.ndarray) -> Optional[AttackDialog]:
+    """「Attack city／進攻城市」視窗：左邊藍色 Refill／一鍵補兵、右邊黃色 Attack／進攻，左側有隊伍卡片。
+
+    城堡面板保護期也是「藍＋黃」兩顆鈕，所以呼叫端要先確認畫面上沒有城堡面板（find_castle_panel 是 None）。
+    視窗還在淡入、或 Attack 剛被按下去（變暗）時，黃色不夠亮，會回 None，等下一張再看。
+    """
+    x0, y0, x1, y1 = DIALOG_REGION
+    sub = img[y0:y1, x0:x1]
+    _, yellow, blue = _color_masks(sub)
+    yb = _big_blob(yellow, 90, 28, 260, 80)
+    bb = _big_blob(blue, 90, 28, 260, 80)
+    if yb is None or bb is None:
+        return None
+    # 藍鈕要在黃鈕左邊、同一列
+    if not (bb[2] < yb[0] and abs((bb[1] + bb[3]) / 2 - (yb[1] + yb[3]) / 2) < 20):
+        return None
+    attack = (x0 + (yb[0] + yb[2]) // 2, y0 + (yb[1] + yb[3]) // 2)
+    refill = (x0 + (bb[0] + bb[2]) // 2, y0 + (bb[1] + bb[3]) // 2)
+    return AttackDialog(attack, refill, dialog_cards(img))
+
+
+# ------------------------------------------------------------------ 左側隊伍狀態
+# 四支隊伍的狀態格（頭像右邊那塊：圖示＋「Mar…／Gar…／Standby」）。每列 52 px。
+TEAM_ROWS = {1: 315, 2: 367, 3: 419, 4: 471}
+TEAM_STATUS_X = (62, 142)
+TEAM_ROW_H = 44
+
+
+def team_status(img: np.ndarray) -> Dict[int, str]:
+    """每隊 'busy'（行軍中：紅色交叉劍／紅字）或 'idle'（駐防、待命）；那一列看起來不像隊伍欄就 'unknown'。"""
+    out: Dict[int, str] = {}
+    red_all, _, _ = _color_masks(img)
+    for team, y in TEAM_ROWS.items():
+        x0, x1 = TEAM_STATUS_X
+        red = red_all[y:y + TEAM_ROW_H, x0:x1]
+        if red.sum() >= 25:
+            out[team] = "busy"
+            continue
+        # 待命／駐防：有白色或灰色字（Standby、Gar… 都是淺色字）
+        a = img[y:y + TEAM_ROW_H, x0:x1].astype(np.int16)
+        light = (a.min(2) > 150) & ((a.max(2) - a.min(2)) < 50)
+        out[team] = "idle" if light.sum() >= 20 else "unknown"
+    return out
+
+
+__all__ = ["read_top_coords", "find_any_panel", "close_point", "find_castle_panel", "find_attack_dialog", "dialog_cards", "team_status",
+           "CastlePanel", "AttackDialog", "DIALOG_CARD_CENTERS", "load_png", "best_match", "ncc_map", "components"]
