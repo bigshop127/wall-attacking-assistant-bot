@@ -31,6 +31,8 @@ $langFile = Join-Path $AppDir '_build_lang.py'
 Push-Location $AppDir
 try {
     foreach ($t in $targets) {
+        $out = Join-Path $AppDir "dist\$($t.Folder)"
+        if (Test-Path $out) { Remove-Item -Recurse -Force $out }      # 清掉上一版留下的舊檔
         Set-Content -Path $langFile -Value "LANG = `"$($t.Lang)`"" -Encoding ascii
         & $Python -m PyInstaller --noconfirm --clean --onefile --windowed `
             --name $t.Name --icon (Join-Path $AppDir 'icon.ico') `
@@ -39,7 +41,6 @@ try {
             --workpath "$env:TEMP\wallbot-pyi-build" --specpath "$env:TEMP\wallbot-pyi-build" `
             --distpath "dist\$($t.Folder)" app.py
         if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($($t.Name), $LASTEXITCODE)" }
-        $out = Join-Path $AppDir "dist\$($t.Folder)"
         Copy-Item -Recurse -Force templates, icon.ico, README.md -Destination $out
         $zip = Join-Path $AppDir "dist\$($t.Folder).zip"
         if (Test-Path $zip) { Remove-Item $zip -Force }
