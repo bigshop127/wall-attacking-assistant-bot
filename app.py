@@ -24,7 +24,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 VK_F8 = 0x77
 
 
@@ -178,8 +178,8 @@ class App:
         W["teams"].configure(text=tr("要派哪幾隊", "Teams to use"))
         for t in (1, 2, 3, 4):
             W[f"team{t}"].configure(text=tr(f"第 {t} 隊", f"Team {t}"))
-        W["teams_hint"].configure(text=tr("只派勾選的隊伍；行軍中的會等它回來再派。",
-                                          "Only ticked teams are sent; marching teams are sent again once they're back."))
+        W["teams_hint"].configure(text=tr("只派勾選的隊伍，照編號輪流派；輪到的還在行軍就換下一隊。",
+                                          "Only ticked teams are sent, taking turns; a team still marching is skipped."))
         W["tgt"].configure(text=tr("目標", "Target"))
         W["auto"].configure(text=tr("每次開始都自動找離主城最近的城牆格", "Find the wall tile nearest your city every time I start"))
         W["target_lbl"].configure(text=tr("目標格座標 X,Y", "Target tile X,Y"))

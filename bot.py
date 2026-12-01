@@ -82,6 +82,7 @@ class Bot:
         self.zero_seen = 0
         self.misses = 0
         self._force_jump = False
+        self._next_idx = 0               # 輪轉：下一個輪到第幾隊（勾選隊伍排序後的索引）
 
     # ------------------------------------------------------------ 基本動作
     def _real_sleep(self, sec: float) -> None:
@@ -330,31 +331,52 @@ class Bot:
             self.sleep(0.8)
             return "busy"
         if dialog.selected != choice:
+            preset = dialog.selected
             self.tap(V.DIALOG_CARD_CENTERS[choice])
             self.sleep(0.5)
-            dialog, img = self.wait_for(lambda im: V.find_attack_dialog(im), 1.5)
-            if not dialog or dialog.selected != choice:
-                self.log(tr(f"選不到第 {choice} 隊，重來", f"Couldn't select team {choice}, retrying"))
-                self.tap(CLOSE_DIALOG)
-                self.sleep(0.8)
-                return "retry"
+            d2, img = self.wait_for(lambda im: (d := V.find_attack_dialog(im)) is not None and d.selected == choice and d,
+                                    1.5)
+            if d2:
+                dialog = d2
+            else:
+                d3 = V.find_attack_dialog(img)
+                fallback = d3.selected if d3 else None
+                if d3 is None or fallback not in self.s.teams or d3.cards.get(fallback, {}).get("busy", True):
+                    self.log(tr(f"選不到第 {choice} 隊，重來", f"Couldn't select team {choice}, retrying"))
+                    self.tap(CLOSE_DIALOG)
+                    self.sleep(0.8)
+                    return "retry"
+                # 點卡片沒換過去（還是遊戲預選的那隊）：照預選的出兵，不卡在這裡
+                self.log(tr(f"換不到第 {choice} 隊，改派第 {fallback} 隊", f"Couldn't switch to team {choice}, sending team {fallback}"))
+                dialog, choice = d3, fallback
         self.tap(dialog.attack_xy)
         self.sleep(0.3)
         # 視窗關掉＝出發了
         self.wait_for(lambda im: not V.find_attack_dialog(im), 2.5)
         self.stats.attacks += 1
+        self.advance_rotation(choice)
         self.log(tr(f"第 {choice} 隊出發（城牆耐久度 {fmt(panel.durability)}）",
                     f"Team {choice} sent (wall durability {fmt(panel.durability)})"))
         self.set_state(tr("攻擊中", "Attacking"))
         return "sent"
 
+    def rotation(self) -> List[int]:
+        """勾選的隊伍，從「輪到的那隊」開始排：四隊輪流出兵，每隊損兵平均。"""
+        teams = sorted(self.s.teams)
+        k = self._next_idx % len(teams)
+        return teams[k:] + teams[:k]
+
+    def advance_rotation(self, sent: int) -> None:
+        teams = sorted(self.s.teams)
+        if sent in teams:
+            self._next_idx = (teams.index(sent) + 1) % len(teams)
+
     def pick_team(self, dialog: V.AttackDialog) -> Optional[int]:
-        free = [t for t in self.s.teams if t in dialog.cards and not dialog.cards[t]["busy"]]
-        if not free:
-            return None
-        if dialog.selected in free:
-            return dialog.selected
-        return free[0]
+        """照輪轉順序挑第一支空閒的勾選隊伍（輪到的那隊還在行軍就換下一隊）。"""
+        for t in self.rotation():
+            if t in dialog.cards and not dialog.cards[t]["busy"]:
+                return t
+        return None
 
     def force_rejump(self) -> None:
         self._force_jump = True

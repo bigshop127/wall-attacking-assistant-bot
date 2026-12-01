@@ -69,6 +69,7 @@ class FakeGame:
         self.taps = []
         self.panel_img = None
         self.in_city = False
+        self.cards_work = True       # False＝點卡片沒反應（測退路）
 
     # -- 畫面 --
     def screenshot(self):
@@ -138,12 +139,14 @@ class FakeGame:
                 if panel.button != "red" or panel.wall_down:
                     self.forbidden.append(("pressed_" + self.phase, p))
                 self.state = "dialog"
+                self.selected = 1            # 遊戲每次都預選最前面的空閒隊伍
             else:
                 self.state = "map"
         elif self.state == "dialog":
             for t, c in V.DIALOG_CARD_CENTERS.items():
                 if near(p, c, 40):
-                    self.selected = t
+                    if self.cards_work:
+                        self.selected = t
                     return
             if near(p, (622, 252), 40):
                 self.sent.append(self.selected)
@@ -247,6 +250,49 @@ class AttackFlow(unittest.TestCase):
         game.tap = tap
         h.run()
         self.assertEqual(game.sent, [3, 3])
+
+    def test_four_teams_rotate(self):
+        """遊戲每次預選第 1 隊，輔助器要照 1→2→3→4→1 輪流換隊。"""
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 6:
+                h.stop.set()
+        game.tap = tap
+        h.run()
+        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2])
+
+    def test_rotation_with_two_teams(self):
+        game = FakeGame()
+        h = Harness(game, B.Settings(teams=[2, 4], target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 4:
+                h.stop.set()
+        game.tap = tap
+        h.run()
+        self.assertEqual(game.sent, [2, 4, 2, 4])
+
+    def test_card_tap_ignored_falls_back_to_preset(self):
+        """點卡片換不過去：照遊戲預選的隊出兵，不卡住。"""
+        game = FakeGame()
+        game.cards_work = False
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 3:
+                h.stop.set()
+        game.tap = tap
+        h.run()
+        self.assertEqual(game.sent, [1, 1, 1])
+        self.assertTrue(any("改派" in m or "sending team" in m for m in h.logs))
 
     def test_jumps_when_camera_elsewhere(self):
         game = FakeGame(camera=(735, 260))

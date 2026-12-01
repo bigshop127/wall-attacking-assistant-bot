@@ -22,7 +22,7 @@
 
 - 自動找到**你的主城**，再找出城堡外圈 12 格裡**離主城最近的那一格**（被擋住就換下一近的），之後一直打這一格
 - 畫面被移走也沒關係：每次出兵前都看上方座標，不對就用遊戲的「座標跳轉」跳回去
-- 只派你勾選的隊伍；隊伍**駐防中／待命中**就派，**行軍中**就等它回來
+- 只派你勾選的隊伍，而且**輪流派**（1→2→3→4→1…，損兵平均分攤）；隊伍**駐防中／待命中**就派，**行軍中**就跳過、輪到下一隊
 - 每一下都先看畫面確認：一定要是城堡面板（有「城牆耐久度／Wall Durability」）才會按 Attack，**不會誤打別人的主城**
 - **城牆耐久度變 0（第二階段，城裡冒出旗子和數字）就停手**，等下一輪；保護期也一樣等，有人宣戰、新的一輪開始就自動繼續
 - **背景操控**：透過模擬器的 ADB 操作，不搶你的滑鼠；模擬器被蓋住、縮到最小都照跑
@@ -60,7 +60,7 @@
 | 項目 | 說明 |
 |---|---|
 | ADB 位址 | 預設 `127.0.0.1:5555`（BlueStacks「1」）。連不上會自動找開著 ADB 的那一台 |
-| 要派哪幾隊 | 只派勾選的。進攻視窗預設選中的隊伍不是你勾的，它會自己點你勾的那隊 |
+| 要派哪幾隊 | 只派勾選的，照編號輪流派。進攻視窗預選的不是輪到的那隊，它會自己點那隊的卡片 |
 | 每次開始都自動找… | 勾著：每次開始都重新找主城、確認目標格（主城搬家也找得到）。不勾：直接打下面填的目標格 |
 | 目標格座標 | 自動找到會填在這裡；也可以自己填（例如 `864,119`） |
 | 等下一輪時每幾秒看一次 | 第二階段／保護期時，每隔幾秒點一次目標格看新的一輪開始了沒（預設 20 秒） |
@@ -95,7 +95,7 @@ A helper for **Infinity Kingdom** sieges: it keeps sending your teams to attack 
 
 - Finds **your city**, then the outer wall tile (of the castle's 12 outer tiles) **nearest to your city** – if that one is blocked it uses the next nearest – and keeps attacking it
 - If the camera moves, it notices from the map coordinates and jumps back with the game's coordinate search
-- Sends only the teams you tick; **Garrisoning/Standby** teams are sent, **Marching** teams are waited for
+- Sends only the teams you tick, **in rotation** (1→2→3→4→1…, so troop losses are shared); **Garrisoning/Standby** teams are sent, a **Marching** team is skipped until it's back
 - It checks the screen before every tap: it only presses Attack on a castle panel (one showing **Wall Durability**), so it **never attacks another player's city**
 - **When Wall Durability reaches 0 (stage 2: flags with numbers appear inside the castle) it stops attacking** and waits for the next round; same during the protection barrier. When someone declares war and a new round starts, it carries on
 - **Runs in the background** through the emulator's ADB – your mouse stays free and the emulator can be covered or minimised
@@ -133,7 +133,7 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
 | Setting | Meaning |
 |---|---|
 | ADB address | Default `127.0.0.1:5555` (BlueStacks instance "1"). If it can't connect it looks for any emulator with ADB on |
-| Teams to use | Only ticked teams are sent. If the attack window pre-selects a team you didn't tick, it taps your team instead |
+| Teams to use | Only ticked teams are sent, taking turns by number. If the attack window pre-selects a different team, it taps the card of the team whose turn it is |
 | Find the wall tile nearest… | Ticked: every start re-reads your city and re-checks the target (works after you relocate). Unticked: attacks the tile typed below |
 | Target tile X,Y | Filled in automatically; you can also type one (e.g. `864,119`) |
 | While waiting, check every (seconds) | During stage 2 / protection it taps the target every N seconds to see if a new round has started (default 20) |
