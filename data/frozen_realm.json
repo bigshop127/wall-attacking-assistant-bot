@@ -1,0 +1,1105 @@
+{
+ "realm": "Frozen Realm",
+ "game": "Infinity Kingdom",
+ "recorded": "2026-12-01",
+ "source": "Region map (Frozen Realm): tapped every city/checkpoint icon, read the X/Y box. Matches the game's Battle Details count: City 80, Checkpoint 76.",
+ "coords_note": "x/y = what the game shows when the icon is tapped on the region map (the 'anchor'). Checked on the world map 2026-12-01: the anchor is always the castle's left column (x = min X); vertically it is the bottom row or the one above it. Svol (861,120): X 861-864, Y 118-121. Draupnir (967,140): X 967-970, Y 137-140. So a city's 4x4 lies inside X x..x+3, Y y-3..y+1. Inner 2x2 is the garrison (stage 2), not wall.",
+ "places": [
+  {
+   "name": "Vili",
+   "type": "city",
+   "level": 15,
+   "x": 131,
+   "y": 50
+  },
+  {
+   "name": "Andvari",
+   "type": "city",
+   "level": 15,
+   "x": 1037,
+   "y": 61
+  },
+  {
+   "name": "Mt. Geras",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 386,
+   "y": 65
+  },
+  {
+   "name": "Loni",
+   "type": "city",
+   "level": 15,
+   "x": 335,
+   "y": 73
+  },
+  {
+   "name": "Horgr",
+   "type": "city",
+   "level": 15,
+   "x": 747,
+   "y": 73
+  },
+  {
+   "name": "Gandr",
+   "type": "city",
+   "level": 15,
+   "x": 531,
+   "y": 76
+  },
+  {
+   "name": "Neti Gate",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 809,
+   "y": 85
+  },
+  {
+   "name": "Galdr",
+   "type": "city",
+   "level": 15,
+   "x": 438,
+   "y": 96
+  },
+  {
+   "name": "Seithr",
+   "type": "city",
+   "level": 15,
+   "x": 645,
+   "y": 100
+  },
+  {
+   "name": "Durinn",
+   "type": "city",
+   "level": 15,
+   "x": 249,
+   "y": 103
+  },
+  {
+   "name": "Eikinsc",
+   "type": "city",
+   "level": 15,
+   "x": 138,
+   "y": 111
+  },
+  {
+   "name": "Svol",
+   "type": "city",
+   "level": 15,
+   "x": 861,
+   "y": 120
+  },
+  {
+   "name": "Horme Mine",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 389,
+   "y": 127
+  },
+  {
+   "name": "Mt. Adab",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 773,
+   "y": 135
+  },
+  {
+   "name": "Draupnir",
+   "type": "city",
+   "level": 15,
+   "x": 967,
+   "y": 140
+  },
+  {
+   "name": "Eldhrimnir",
+   "type": "city",
+   "level": 15,
+   "x": 1090,
+   "y": 146
+  },
+  {
+   "name": "Dvarinn",
+   "type": "city",
+   "level": 16,
+   "x": 347,
+   "y": 163
+  },
+  {
+   "name": "Alfr",
+   "type": "city",
+   "level": 15,
+   "x": 575,
+   "y": 178
+  },
+  {
+   "name": "Jarnglofi",
+   "type": "city",
+   "level": 16,
+   "x": 829,
+   "y": 183
+  },
+  {
+   "name": "Vindarfr",
+   "type": "city",
+   "level": 16,
+   "x": 480,
+   "y": 190
+  },
+  {
+   "name": "Unug Peak",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 414,
+   "y": 196
+  },
+  {
+   "name": "Bil",
+   "type": "city",
+   "level": 16,
+   "x": 687,
+   "y": 200
+  },
+  {
+   "name": "Litr",
+   "type": "city",
+   "level": 16,
+   "x": 246,
+   "y": 210
+  },
+  {
+   "name": "Mt. Lagash",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 757,
+   "y": 211
+  },
+  {
+   "name": "Sviurr",
+   "type": "city",
+   "level": 15,
+   "x": 130,
+   "y": 222
+  },
+  {
+   "name": "Helskor",
+   "type": "city",
+   "level": 15,
+   "x": 1055,
+   "y": 238
+  },
+  {
+   "name": "Mt. Athos",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 606,
+   "y": 243
+  },
+  {
+   "name": "Mt. Bitter Juncea",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 404,
+   "y": 246
+  },
+  {
+   "name": "Camelopardalis Pass",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 709,
+   "y": 251
+  },
+  {
+   "name": "Megingjord",
+   "type": "city",
+   "level": 16,
+   "x": 929,
+   "y": 253
+  },
+  {
+   "name": "Ishtar Mine",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 469,
+   "y": 254
+  },
+  {
+   "name": "Ephialtes Gate",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 658,
+   "y": 254
+  },
+  {
+   "name": "Kesh Peak",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 830,
+   "y": 255
+  },
+  {
+   "name": "Mt. Ningal",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 230,
+   "y": 259
+  },
+  {
+   "name": "Nammu Mine",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 311,
+   "y": 260
+  },
+  {
+   "name": "Mt. Enki",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 774,
+   "y": 260
+  },
+  {
+   "name": "Ioce Pass",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 103,
+   "y": 263
+  },
+  {
+   "name": "Ninurta Pass",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 355,
+   "y": 263
+  },
+  {
+   "name": "Sterna Cliff",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 1078,
+   "y": 272
+  },
+  {
+   "name": "Apodis Cliff",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 507,
+   "y": 274
+  },
+  {
+   "name": "Nanna Mine",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 187,
+   "y": 275
+  },
+  {
+   "name": "Death Peak",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 547,
+   "y": 278
+  },
+  {
+   "name": "Utu Gate",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 872,
+   "y": 278
+  },
+  {
+   "name": "Alauda Gate",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 1003,
+   "y": 293
+  },
+  {
+   "name": "Skadi",
+   "type": "city",
+   "level": 17,
+   "x": 652,
+   "y": 295
+  },
+  {
+   "name": "Beli",
+   "type": "city",
+   "level": 16,
+   "x": 441,
+   "y": 299
+  },
+  {
+   "name": "Hyndla",
+   "type": "city",
+   "level": 16,
+   "x": 794,
+   "y": 299
+  },
+  {
+   "name": "Gyrfalcon Trail",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 932,
+   "y": 305
+  },
+  {
+   "name": "Gymir",
+   "type": "city",
+   "level": 16,
+   "x": 333,
+   "y": 306
+  },
+  {
+   "name": "Eanna Gate",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 280,
+   "y": 307
+  },
+  {
+   "name": "Gram Gate",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 602,
+   "y": 307
+  },
+  {
+   "name": "Askr",
+   "type": "city",
+   "level": 15,
+   "x": 98,
+   "y": 313
+  },
+  {
+   "name": "Embla",
+   "type": "city",
+   "level": 16,
+   "x": 217,
+   "y": 313
+  },
+  {
+   "name": "Danisleif",
+   "type": "city",
+   "level": 15,
+   "x": 1087,
+   "y": 322
+  },
+  {
+   "name": "Vidi",
+   "type": "city",
+   "level": 17,
+   "x": 556,
+   "y": 325
+  },
+  {
+   "name": "Mt. Encs",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 885,
+   "y": 337
+  },
+  {
+   "name": "Winter Lake Pass",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 288,
+   "y": 354
+  },
+  {
+   "name": "Gram",
+   "type": "city",
+   "level": 16,
+   "x": 949,
+   "y": 354
+  },
+  {
+   "name": "Fenja",
+   "type": "city",
+   "level": 16,
+   "x": 830,
+   "y": 359
+  },
+  {
+   "name": "Hnoss",
+   "type": "city",
+   "level": 17,
+   "x": 717,
+   "y": 363
+  },
+  {
+   "name": "Cephei Pass",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 592,
+   "y": 373
+  },
+  {
+   "name": "Sippar Mine",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 891,
+   "y": 373
+  },
+  {
+   "name": "Narvi",
+   "type": "city",
+   "level": 17,
+   "x": 436,
+   "y": 381
+  },
+  {
+   "name": "Aphoom Trail",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 663,
+   "y": 388
+  },
+  {
+   "name": "Nacha Gate",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 548,
+   "y": 393
+  },
+  {
+   "name": "Eridu Gate",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 889,
+   "y": 406
+  },
+  {
+   "name": "Thrudge",
+   "type": "city",
+   "level": 17,
+   "x": 359,
+   "y": 407
+  },
+  {
+   "name": "Kraki",
+   "type": "city",
+   "level": 15,
+   "x": 259,
+   "y": 412
+  },
+  {
+   "name": "Sigel",
+   "type": "city",
+   "level": 17,
+   "x": 779,
+   "y": 415
+  },
+  {
+   "name": "Mt. Cyaegha",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 480,
+   "y": 417
+  },
+  {
+   "name": "Hrotti",
+   "type": "city",
+   "level": 15,
+   "x": 1096,
+   "y": 418
+  },
+  {
+   "name": "Svipdagr",
+   "type": "city",
+   "level": 15,
+   "x": 174,
+   "y": 420
+  },
+  {
+   "name": "Mt. Yuki",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 303,
+   "y": 420
+  },
+  {
+   "name": "Menoetes",
+   "type": "city",
+   "level": 17,
+   "x": 660,
+   "y": 432
+  },
+  {
+   "name": "Mt. Cthugha",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 708,
+   "y": 441
+  },
+  {
+   "name": "Victor Cliff",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 845,
+   "y": 442
+  },
+  {
+   "name": "Tyrfing",
+   "type": "city",
+   "level": 15,
+   "x": 932,
+   "y": 448
+  },
+  {
+   "name": "Ottar",
+   "type": "city",
+   "level": 15,
+   "x": 73,
+   "y": 449
+  },
+  {
+   "name": "Mt. Telchar",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 751,
+   "y": 453
+  },
+  {
+   "name": "Pallas",
+   "type": "city",
+   "level": 17,
+   "x": 506,
+   "y": 458
+  },
+  {
+   "name": "Ymir",
+   "type": "city",
+   "level": 18,
+   "x": 581,
+   "y": 464
+  },
+  {
+   "name": "Caerus Pass",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 356,
+   "y": 465
+  },
+  {
+   "name": "Nibru Mine",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 882,
+   "y": 472
+  },
+  {
+   "name": "Mt. Perekop",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 417,
+   "y": 473
+  },
+  {
+   "name": "Larsa Peak",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 311,
+   "y": 474
+  },
+  {
+   "name": "Hofuth",
+   "type": "city",
+   "level": 15,
+   "x": 1031,
+   "y": 475
+  },
+  {
+   "name": "Mimir",
+   "type": "city",
+   "level": 16,
+   "x": 825,
+   "y": 488
+  },
+  {
+   "name": "Idi",
+   "type": "city",
+   "level": 17,
+   "x": 748,
+   "y": 494
+  },
+  {
+   "name": "Dumuzi Mine",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 298,
+   "y": 505
+  },
+  {
+   "name": "Kassogtha Cliff",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 697,
+   "y": 505
+  },
+  {
+   "name": "Iod Cliff",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 473,
+   "y": 508
+  },
+  {
+   "name": "Gunther",
+   "type": "city",
+   "level": 16,
+   "x": 228,
+   "y": 512
+  },
+  {
+   "name": "Kvasir",
+   "type": "city",
+   "level": 17,
+   "x": 346,
+   "y": 512
+  },
+  {
+   "name": "Anchiale",
+   "type": "city",
+   "level": 17,
+   "x": 582,
+   "y": 518
+  },
+  {
+   "name": "Baugi",
+   "type": "city",
+   "level": 17,
+   "x": 435,
+   "y": 526
+  },
+  {
+   "name": "Mt. Qing'nv",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 882,
+   "y": 526
+  },
+  {
+   "name": "Umr Pass",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 520,
+   "y": 537
+  },
+  {
+   "name": "Atri",
+   "type": "city",
+   "level": 15,
+   "x": 113,
+   "y": 538
+  },
+  {
+   "name": "Fony Trail",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 291,
+   "y": 539
+  },
+  {
+   "name": "Lion Gate",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 626,
+   "y": 540
+  },
+  {
+   "name": "Ridill",
+   "type": "city",
+   "level": 15,
+   "x": 1064,
+   "y": 541
+  },
+  {
+   "name": "Misteltein",
+   "type": "city",
+   "level": 16,
+   "x": 971,
+   "y": 550
+  },
+  {
+   "name": "Kigal Peak",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 167,
+   "y": 562
+  },
+  {
+   "name": "Zagra Pass",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 559,
+   "y": 570
+  },
+  {
+   "name": "Kur Pass",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 219,
+   "y": 576
+  },
+  {
+   "name": "Chione Peak",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 875,
+   "y": 578
+  },
+  {
+   "name": "Pegasi Peak",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 118,
+   "y": 580
+  },
+  {
+   "name": "Girsu Peak",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 300,
+   "y": 580
+  },
+  {
+   "name": "Imr",
+   "type": "city",
+   "level": 17,
+   "x": 615,
+   "y": 589
+  },
+  {
+   "name": "Suttung",
+   "type": "city",
+   "level": 16,
+   "x": 351,
+   "y": 592
+  },
+  {
+   "name": "Gangr",
+   "type": "city",
+   "level": 16,
+   "x": 815,
+   "y": 594
+  },
+  {
+   "name": "Thror",
+   "type": "city",
+   "level": 17,
+   "x": 532,
+   "y": 601
+  },
+  {
+   "name": "Pegasus Trail",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 1044,
+   "y": 601
+  },
+  {
+   "name": "Triple-river Gate",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 967,
+   "y": 602
+  },
+  {
+   "name": "Thiazi",
+   "type": "city",
+   "level": 17,
+   "x": 710,
+   "y": 615
+  },
+  {
+   "name": "Kagera Pass",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 906,
+   "y": 619
+  },
+  {
+   "name": "Veigr",
+   "type": "city",
+   "level": 16,
+   "x": 208,
+   "y": 630
+  },
+  {
+   "name": "Shipka Peak",
+   "type": "checkpoint",
+   "level": 18,
+   "x": 584,
+   "y": 630
+  },
+  {
+   "name": "Iari",
+   "type": "city",
+   "level": 15,
+   "x": 111,
+   "y": 639
+  },
+  {
+   "name": "Ninlil Pass",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 304,
+   "y": 640
+  },
+  {
+   "name": "Gunnlod",
+   "type": "city",
+   "level": 16,
+   "x": 453,
+   "y": 640
+  },
+  {
+   "name": "Atrop Trail",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 840,
+   "y": 640
+  },
+  {
+   "name": "Aquilae Cliff",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 610,
+   "y": 651
+  },
+  {
+   "name": "Alce Mine",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 662,
+   "y": 656
+  },
+  {
+   "name": "Clotho Trail",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 759,
+   "y": 656
+  },
+  {
+   "name": "Audhumla",
+   "type": "city",
+   "level": 15,
+   "x": 1065,
+   "y": 656
+  },
+  {
+   "name": "Lachesis Trail",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 803,
+   "y": 658
+  },
+  {
+   "name": "Skoll",
+   "type": "city",
+   "level": 16,
+   "x": 963,
+   "y": 658
+  },
+  {
+   "name": "Enlil Gate",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 704,
+   "y": 660
+  },
+  {
+   "name": "Hydrae Trail",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 352,
+   "y": 667
+  },
+  {
+   "name": "Eridani Cliff",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 545,
+   "y": 667
+  },
+  {
+   "name": "Mt. Agon",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 427,
+   "y": 688
+  },
+  {
+   "name": "Angelia Trail",
+   "type": "checkpoint",
+   "level": 17,
+   "x": 495,
+   "y": 688
+  },
+  {
+   "name": "Haruk Cliff",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 772,
+   "y": 703
+  },
+  {
+   "name": "Gandalfr",
+   "type": "city",
+   "level": 15,
+   "x": 587,
+   "y": 707
+  },
+  {
+   "name": "Fraegr",
+   "type": "city",
+   "level": 16,
+   "x": 710,
+   "y": 707
+  },
+  {
+   "name": "Garm",
+   "type": "city",
+   "level": 16,
+   "x": 878,
+   "y": 707
+  },
+  {
+   "name": "Yule",
+   "type": "city",
+   "level": 16,
+   "x": 334,
+   "y": 713
+  },
+  {
+   "name": "Dolgr",
+   "type": "city",
+   "level": 15,
+   "x": 150,
+   "y": 720
+  },
+  {
+   "name": "Ruxx Gate",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 396,
+   "y": 723
+  },
+  {
+   "name": "Anarr",
+   "type": "city",
+   "level": 16,
+   "x": 460,
+   "y": 725
+  },
+  {
+   "name": "Hugin",
+   "type": "city",
+   "level": 15,
+   "x": 1026,
+   "y": 740
+  },
+  {
+   "name": "Gaud Peak",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 813,
+   "y": 756
+  },
+  {
+   "name": "Vedfolnir",
+   "type": "city",
+   "level": 15,
+   "x": 1101,
+   "y": 765
+  },
+  {
+   "name": "Lutz Pass",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 388,
+   "y": 775
+  },
+  {
+   "name": "Aurvangr",
+   "type": "city",
+   "level": 15,
+   "x": 243,
+   "y": 780
+  },
+  {
+   "name": "Yngvi",
+   "type": "city",
+   "level": 15,
+   "x": 100,
+   "y": 802
+  },
+  {
+   "name": "Ulfhedinn",
+   "type": "city",
+   "level": 15,
+   "x": 329,
+   "y": 802
+  },
+  {
+   "name": "Freki",
+   "type": "city",
+   "level": 15,
+   "x": 887,
+   "y": 805
+  },
+  {
+   "name": "Ann",
+   "type": "city",
+   "level": 15,
+   "x": 769,
+   "y": 806
+  },
+  {
+   "name": "Reginn",
+   "type": "city",
+   "level": 15,
+   "x": 671,
+   "y": 807
+  },
+  {
+   "name": "Vitr",
+   "type": "city",
+   "level": 15,
+   "x": 441,
+   "y": 813
+  },
+  {
+   "name": "Hanarr",
+   "type": "city",
+   "level": 15,
+   "x": 558,
+   "y": 815
+  },
+  {
+   "name": "Managarm",
+   "type": "city",
+   "level": 15,
+   "x": 977,
+   "y": 815
+  },
+  {
+   "name": "Wellington Cliff",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 383,
+   "y": 836
+  },
+  {
+   "name": "Kutu Cliff",
+   "type": "checkpoint",
+   "level": 16,
+   "x": 826,
+   "y": 840
+  }
+ ],
+ "counts": {
+  "city": 80,
+  "checkpoint": 76
+ }
+}
