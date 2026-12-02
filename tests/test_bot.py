@@ -383,6 +383,23 @@ class MapTargets(unittest.TestCase):
         self.assertEqual(h.bot.s.target, (864, 119))
         self.assertLessEqual(len(game.jumps), 6)
 
+    def test_late_panel_does_not_block_jump(self):
+        """面板在 probe 放棄之後才出來、擋住座標欄（12/03 第 1 台）：關掉面板再點一次，不要停。"""
+        game = FakeGame(camera=(864, 119))
+        game.state, game.panel_img = "panel", load("panel_en_red_left")
+        orig = game.tap
+
+        def tap(x, y):
+            if game.state == "panel" and (near((x, y), B.X_FIELD) or near((x, y), B.Y_FIELD)):
+                game.taps.append((x, y))     # 真遊戲：點座標欄沒反應，面板還開著
+                return
+            orig(x, y)
+        game.tap = tap
+        h = Harness(game, B.Settings())
+        h.bot.jump((870, 120))
+        self.assertEqual(game.camera, (870, 120))
+        self.assertEqual(game.forbidden, [])
+
     def test_selected_place_only_probes_its_tiles(self):
         game = FakeGame(camera=(735, 260), home=(866, 118))
         game.extra = own_tiles()

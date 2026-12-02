@@ -186,8 +186,13 @@ class Bot:
         raise AssertionError  # pragma: no cover
 
     def type_field(self, field_xy: Tuple[int, int], value: int) -> None:
-        self.tap(field_xy)
-        ok, img = self.wait_for(V.input_box_open, 2.5)
+        for attempt in range(2):
+            self.tap(field_xy)
+            ok, img = self.wait_for(V.input_box_open, 2.5)
+            if ok:
+                break
+            # 面板比預期晚出來（或剛好有人點了遊戲）會擋住座標欄：關掉面板再點一次
+            self.close_any_panel(img)
         if not ok:
             self.fail(img, tr("點了座標欄，但沒有出現輸入框。", "Tapped the coordinate field but no input box appeared."),
                       "no_input")
