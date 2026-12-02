@@ -1258,5 +1258,27 @@
   "city": 80,
   "checkpoint": 76
  },
- "realm_zh": "極北之地"
+ "realm_zh": "極北之地",
+ "map": {
+  "image": "frozen_realm_map.jpg",
+  "size": [
+   913,
+   900
+  ],
+  "affine": [
+   [
+    0.79536,
+    0.0004
+   ],
+   [
+    -3e-05,
+    0.78917
+   ],
+   [
+    -25.71176,
+    142.72131
+   ]
+  ],
+  "note": "Screenshot of the in-game region map (min zoom, zh-TW client, 2026-12-02). Pixel = [x, y, 1] @ affine (level-badge centre). Territory colours are a snapshot."
+ }
 }
