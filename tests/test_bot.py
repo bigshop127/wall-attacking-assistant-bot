@@ -418,6 +418,42 @@ class MapTargets(unittest.TestCase):
         self.assertEqual(h.bot.attack_once(), "sent")
         self.assertEqual(game.jumps, [])
 
+    def test_blocked_target_switches_to_next_nearest_wall(self):
+        """目標格點不到（面板一直開不了）：換這座城離主城次近、記住的城牆格，繼續打。"""
+        game = FakeGame(camera=(864, 119), home=(866, 118))
+        orig = game.tap
+
+        def tap(x, y):
+            if game.state == "map" and game.camera == (864, 119) and near((x, y), B.TILE_TAP):
+                game.taps.append((x, y))     # 這一格被擋住：點了沒反應
+                return
+            orig(x, y)
+        game.tap = tap
+        s = B.Settings(target=(864, 119), home=(866, 118), auto_target=False, place=SVOL,
+                       walls={"861,120": sorted(OUTER)})
+        h = self.harness(game, s, [SVOL])
+        results = [h.bot.attack_once() for _ in range(4)]
+        self.assertIn("sent", results)
+        self.assertEqual(h.bot.s.target, (864, 118))
+        self.assertIn((864, 119), h.bot.blocked)
+        self.assertEqual(game.forbidden, [])
+        self.assertTrue(any("改打 864,118" in m or "switching to 864,118" in m for m in h.logs))
+
+    def test_known_walls_are_tried_first_and_only(self):
+        h = self.harness(FakeGame(), B.Settings(walls={"861,120": sorted(OUTER)}), [SVOL])
+        c = h.bot.ordered_candidates(SVOL, (866, 118))
+        self.assertEqual(set(c), OUTER)
+        self.assertEqual(c[0], (864, 118))
+
+    def test_survey_records_twelve_walls(self):
+        """等下一輪的空檔把外圈 12 格都點一遍記起來（內圈、城外的格子不算）。"""
+        game = FakeGame(camera=(864, 119), home=(866, 118), phase="wall_down")
+        h = self.harness(game, B.Settings(home=(866, 118), target=(864, 119)), [SVOL])
+        h.bot.survey_walls(SVOL)
+        self.assertEqual(set(h.bot.known_walls(SVOL)), OUTER)
+        self.assertEqual(game.sent, [])
+        self.assertEqual(game.forbidden, [])
+
     def test_selected_place_only_probes_its_tiles(self):
         game = FakeGame(camera=(735, 260), home=(866, 118))
         game.extra = own_tiles()

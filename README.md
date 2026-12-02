@@ -84,6 +84,7 @@
 | **駐守＋捐獻**兩顆黃鈕（自己聯盟的城） | 自動模式：換下一座城；選了這座城：停下來告訴你 |
 | 關口面板（「耐久度」＋守軍數量）有紅色攻擊 | 跟城牆一樣打；耐久度 0（連兩次）＝**關口已破**，停止 |
 | 關口面板沒有攻擊按鈕（「只有指定陣營的聯盟可攻打」） | 停下來、存截圖 |
+| 目標格點不到（面板開不了、進攻視窗出不來） | 換這座城離主城次近的城牆格繼續打（等下一輪的空檔會把外圈 12 格都點一遍記起來） |
 | 勾選的隊伍都在行軍 | 等隊伍回來 |
 | 別人或自己的主城面板、空地 | 只點面板外面關掉，不按任何按鈕 |
 | 看不懂的畫面 | 停下來，截圖存到 `debug\`，跳視窗告訴你 |
@@ -171,6 +172,7 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
 | Two yellow buttons **Garrison + Donate** (your alliance's castle) | Automatic: try the next castle. Chosen on the map: stop and tell you |
 | Checkpoint panel ("Durability" + garrison) with a red Attack | Attack like a wall; durability 0 (twice) = **checkpoint down**, stop |
 | Checkpoint panel without an attack button ("only alliances of the designated faction…") | Stop and save a screenshot |
+| The target tile can't be reached (panel or attack window won't open) | Switch to the castle's next-nearest wall tile (while waiting for the next round it records all 12 outer tiles) |
 | All ticked teams marching | Wait for one to come back |
 | Another player's city, your own city, empty land | Close it by tapping outside; never presses its buttons |
 | Anything it doesn't recognise | Stops, saves a screenshot in `debug\` and tells you |

@@ -144,6 +144,21 @@ def load_png(path: str) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ 數字辨識（樣板比對，二值圖）
+def _dice_shifted(glyph: np.ndarray, t: np.ndarray) -> float:
+    """同高度、寬度差 1～2 px：不縮放，左右平移對齊取最像的。
+    縮放會把字形拉歪：背景亮時「3」左邊多一欄雜點變 9 px 寬，縮回 8 px 後反而比較像「8」（12/03 第 1 台 238 讀成 288）。"""
+    w = max(glyph.shape[1], t.shape[1])
+    best = 0.0
+    for gx in range(w - glyph.shape[1] + 1):
+        for tx in range(w - t.shape[1] + 1):
+            a = np.zeros((t.shape[0], w), bool)
+            b = np.zeros((t.shape[0], w), bool)
+            a[:, gx:gx + glyph.shape[1]] = glyph
+            b[:, tx:tx + t.shape[1]] = t
+            best = max(best, 2.0 * np.logical_and(a, b).sum() / max(1, a.sum() + b.sum()))
+    return float(best)
+
+
 class DigitReader:
     """把一排字切成一個個字元再跟 0–9 樣板比。樣板是二值 PNG（白＝筆畫），名稱 0.png … 9.png；
     同一個數字可以有好幾套（例如 8_s1.png＝模擬器 1600×900 縮下來的小字），全部都比、取最像的。"""
@@ -165,9 +180,12 @@ class DigitReader:
             th, tw = t.shape
             if abs(glyph.shape[1] - tw) > max(3, tw * 0.45):
                 continue
-            gi = np.asarray(g.resize((tw, th), Image.NEAREST)) > 127
-            inter = np.logical_and(gi, t).sum()
-            s = 2.0 * inter / max(1, gi.sum() + t.sum())
+            if glyph.shape[0] == th and abs(glyph.shape[1] - tw) <= 2:
+                s = _dice_shifted(glyph, t)
+            else:
+                gi = np.asarray(g.resize((tw, th), Image.NEAREST)) > 127
+                inter = np.logical_and(gi, t).sum()
+                s = 2.0 * inter / max(1, gi.sum() + t.sum())
             if s > score:
                 best, score = d, float(s)
         return best, score

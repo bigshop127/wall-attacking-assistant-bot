@@ -50,6 +50,18 @@ class TopCoords(unittest.TestCase):
             with self.subTest(xy=xy):
                 self.assertEqual(V.read_top_coords(img), xy)
 
+    def test_emulator_1280_bright_background(self):
+        """背景亮時「3」多一欄雜點（9 px 寬），舊版縮放比對把 238 讀成 288（12/03 第 1 台）。"""
+        import json
+        strip = np.asarray(Image.open(os.path.join(FIX, "top_coords_1280_bright.webp")).convert("RGB"))
+        with open(os.path.join(FIX, "top_coords_1280_bright.json")) as f:
+            want = [tuple(v) for v in json.load(f)]
+        for i, xy in enumerate(want):
+            img = np.zeros((720, 1280, 3), np.uint8)
+            img[0:44, 530:730] = strip[44 * i:44 * (i + 1)]
+            with self.subTest(xy=xy):
+                self.assertEqual(V.read_top_coords(img), xy)
+
 
 class CastlePanel(unittest.TestCase):
     def test_attack_panel(self):

@@ -66,6 +66,7 @@ class Settings:
     probe_radius: int = 4                         # 沒有地圖資料時：從主城往外找幾格
     place: Optional[P.Place] = None               # 在地圖上選的城市／關口；None＝自動找離主城最近的城堡
     auto_cities: int = 3                          # 自動模式最多試幾座最近的城堡（自己聯盟的城會跳過）
+    walls: Dict[str, List[Tuple[int, int]]] = field(default_factory=dict)   # 記住的城牆格 {"錨點x,y": [格子…]}
 
 
 @dataclass
@@ -97,6 +98,9 @@ class Bot:
         self._realm = realm
         self.place: Optional[P.Place] = settings.place    # 目前在打的地點（自動模式找到後才知道）
         self._probe_img: Optional[np.ndarray] = None
+        self.blocked: List[Tuple[int, int]] = []          # 這次執行中點不到的格子（換目標時跳過）
+        self.dialog_misses = 0
+        self._surveyed: set = set()
 
     # ------------------------------------------------------------ 基本動作
     def _real_sleep(self, sec: float) -> None:
@@ -290,11 +294,15 @@ class Bot:
         """一格一格試這個地點（離主城近的先），回傳 (格子, 狀態, 面板)。
         狀態：found＝找到可以打（紅）或保護期（黃）的格子；own＝自己聯盟的城；closed＝關口現在沒有攻擊按鈕；none＝都不是。"""
         want = "wall" if place.is_city else "gate"
-        for c in P.wall_candidates(place, home):
+        for c in self.ordered_candidates(place, home):
+            if c in self.blocked:
+                continue
             self.log(tr(f"看看 {c[0]},{c[1]}…", f"Checking {c[0]},{c[1]}…"))
             panel = self.probe(c)
             if panel is None or panel.kind != want:
                 continue
+            if want == "wall":
+                self.remember_wall(place, c)
             if panel.button == "own":
                 return c, "own", panel
             if panel.button in ("red", "yellow"):
@@ -302,6 +310,79 @@ class Bot:
             if want == "gate":
                 return c, "closed", panel
         return None, "none", None
+
+    # ------------------------------------------------------------ 記住城牆格、點不到就換
+    @staticmethod
+    def place_key(place: P.Place) -> str:
+        return f"{place.x},{place.y}"
+
+    def known_walls(self, place: Optional[P.Place]) -> List[Tuple[int, int]]:
+        if place is None or not place.is_city:
+            return []
+        return [tuple(c) for c in self.s.walls.get(self.place_key(place), [])]  # type: ignore[misc]
+
+    def remember_wall(self, place: P.Place, xy: Tuple[int, int]) -> None:
+        if not place.is_city:
+            return
+        walls = self.s.walls.setdefault(self.place_key(place), [])
+        if tuple(xy) not in [tuple(c) for c in walls]:
+            walls.append(tuple(xy))
+
+    def by_distance(self, tiles, home: Optional[Tuple[int, int]]) -> List[Tuple[int, int]]:
+        tiles = [tuple(t) for t in tiles]
+        if home is None:
+            return tiles  # type: ignore[return-value]
+        return sorted(tiles, key=lambda c: ((c[0] - home[0]) ** 2 + (c[1] - home[1]) ** 2, abs(c[1] - home[1])))
+
+    def ordered_candidates(self, place: P.Place, home: Optional[Tuple[int, int]]) -> List[Tuple[int, int]]:
+        """記住的城牆格（近的先）排前面；12 格都記住了就不用再試別的格子。"""
+        known = self.by_distance(self.known_walls(place), home)
+        if len(known) >= 12:
+            return known
+        return known + [c for c in P.wall_candidates(place, home) if c not in known]
+
+    def survey_walls(self, place: Optional[P.Place]) -> None:
+        """等下一輪的空檔：把這座城外圈 12 格都點一遍記起來（只看面板、不按任何按鈕）。"""
+        if place is None or not place.is_city or self.place_key(place) in self._surveyed:
+            return
+        self._surveyed.add(self.place_key(place))
+        if len(self.known_walls(place)) >= 12:
+            return
+        self.set_state(tr(f"記下 {place.label()} 的城牆格", f"Recording the wall tiles of {place.label()}"))
+        known = self.known_walls(place)
+        for c in P.wall_candidates(place, self.s.home):
+            if c in known:
+                continue
+            panel = self.probe(c)
+            if panel is not None and panel.kind == "wall":
+                self.remember_wall(place, c)
+            if len(self.known_walls(place)) >= 12:
+                break
+        self.log(tr(f"記下 {place.label()} 的城牆格 {len(self.known_walls(place))} 格",
+                    f"Recorded {len(self.known_walls(place))} wall tiles of {place.label()}"))
+        self.force_rejump()
+
+    def switch_target(self, img: np.ndarray, why: str) -> None:
+        """目標格點不到（面板開不了、進攻視窗出不來）：換這座城離主城次近的城牆格。"""
+        old = tuple(self.s.target)  # type: ignore[arg-type]
+        if old not in self.blocked:
+            self.blocked.append(old)
+        self.misses = 0
+        self.dialog_misses = 0
+        self.force_rejump()
+        nxt = [c for c in self.by_distance(self.known_walls(self.place), self.s.home) if c not in self.blocked]
+        if nxt:
+            self.s.target = nxt[0]
+        elif self.place is not None:
+            xy, status, _ = self.search_place(self.place, self.s.home)
+            if status != "found":
+                self.fail(img, tr(f"{self.place.describe()} 的城牆格都點不到（{why}）。",
+                                  f"None of the wall tiles of {self.place.describe()} can be reached ({why})."), "no_panel")
+            self.s.target = xy
+        else:
+            self.fail(img, tr(f"點目標格一直{why}。", f"The target tile keeps failing: {why}."), "no_panel")
+        self.log(tr(f"{old[0]},{old[1]} 點不到（{why}），改打 {self.s.target[0]},{self.s.target[1]}",
+                    f"{old[0]},{old[1]} can't be reached ({why}); switching to {self.s.target[0]},{self.s.target[1]}"))
 
     def find_target(self, home: Tuple[int, int]) -> Tuple[int, int]:
         if self.s.place is not None:
@@ -451,9 +532,10 @@ class Bot:
             panel = None
         if panel is None:
             self.misses += 1
-            if self.misses >= 4:
-                self.fail(img, tr("點目標格一直打不開城堡面板。", "Tapping the target tile keeps failing to open the castle panel."),
-                          "no_panel")
+            if self.misses >= 2:
+                self.close_any_panel(img)
+                self.switch_target(img, tr("打不開城堡面板", "the castle panel won't open"))
+                return "retry"
             # 可能鏡頭被移動過：關掉開到的東西，下次重新跳一次
             self.close_any_panel(img)
             self.force_rejump()
@@ -482,8 +564,14 @@ class Bot:
         dialog, img = self.wait_for(lambda im: V.find_castle_panel(im) is None and V.find_attack_dialog(im), 3.0)
         if not dialog:
             self.save_debug(img, "no_dialog")
+            self.dialog_misses += 1
+            if self.dialog_misses >= 3:
+                self.ensure_map()
+                self.switch_target(img, tr("按了攻擊但進攻視窗出不來", "the attack window won't open"))
+                return "retry"
             self.log(tr("按了 Attack 但沒看到進攻視窗，重來", "Tapped Attack but the attack window didn't show up, retrying"))
             return "retry"
+        self.dialog_misses = 0
         choice = self.pick_team(dialog)
         if choice is None:
             self.tap(CLOSE_DIALOG)
@@ -549,13 +637,21 @@ class Bot:
     def wait_next_round(self, why: str) -> None:
         self.set_state(why)
         self.log(why)
+        self.survey_walls(self.place)
+        self.set_state(why)
+        misses = 0
         while True:
             self.sleep(self.s.wait_poll)
             panel, img = self.open_panel()
             if panel is None:
                 self.close_any_panel(img)
                 self.force_rejump()
+                misses += 1
+                if misses >= 2:
+                    misses = 0
+                    self.switch_target(img, tr("打不開城堡面板", "the castle panel won't open"))
                 continue
+            misses = 0
             if panel.durability is not None:
                 self.stats.durability = panel.durability
             self.close_panel(panel)

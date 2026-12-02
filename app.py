@@ -391,7 +391,8 @@ class App:
         from bot import Bot, Settings
         s = Settings(teams=cfg["teams"], home=tuple(cfg["home"]) if cfg.get("home") else None,
                      target=tuple(cfg["target"]) if cfg.get("target") else None, auto_target=cfg["auto_target"],
-                     wait_poll=cfg["wait_poll"], max_rounds=cfg["max_rounds"], place=self.place)
+                     wait_poll=cfg["wait_poll"], max_rounds=cfg["max_rounds"], place=self.place,
+                     walls={k: [tuple(c) for c in v] for k, v in (self.cfg.get("walls") or {}).items()})
         self.stop_event = threading.Event()
         self.widgets["start"].configure(state="disabled")
         self.widgets["stop"].configure(state="normal")
@@ -424,6 +425,7 @@ class App:
                     self.cfg["home"] = list(bot.s.home) if bot.s.home else None
                     if bot.s.target:
                         self.cfg["target"] = list(bot.s.target)
+                    self.cfg["walls"] = {k: [list(c) for c in v] for k, v in bot.s.walls.items()}
                 self.q.put(("done", result))
 
         self.worker = threading.Thread(target=work, daemon=True)
