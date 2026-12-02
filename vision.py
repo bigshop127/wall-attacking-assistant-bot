@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -144,21 +145,23 @@ def load_png(path: str) -> np.ndarray:
 
 # ------------------------------------------------------------------ 數字辨識（樣板比對，二值圖）
 class DigitReader:
-    """把一排字切成一個個字元再跟 0–9 樣板比。樣板是二值 PNG（白＝筆畫），名稱 0.png … 9.png。"""
+    """把一排字切成一個個字元再跟 0–9 樣板比。樣板是二值 PNG（白＝筆畫），名稱 0.png … 9.png；
+    同一個數字可以有好幾套（例如 8_s1.png＝模擬器 1600×900 縮下來的小字），全部都比、取最像的。"""
 
     def __init__(self, folder: str, height: int) -> None:
         self.height = height
-        self.tmpl: Dict[str, np.ndarray] = {}
-        for d in "0123456789":
-            p = os.path.join(folder, f"{d}.png")
-            if os.path.exists(p):
-                self.tmpl[d] = np.asarray(Image.open(p).convert("L")) > 127
+        self.tmpl: List[Tuple[str, np.ndarray]] = []
+        names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+        for n in names:
+            m = re.fullmatch(r"([0-9])(?:_\w+)?\.png", n)
+            if m:
+                self.tmpl.append((m.group(1), np.asarray(Image.open(os.path.join(folder, n)).convert("L")) > 127))
 
     def classify(self, glyph: np.ndarray) -> Tuple[str, float]:
         """glyph：二值圖（已裁成字元外框）。回傳 (最像的數字, 相似度 0–1)。"""
         best, score = "?", 0.0
         g = Image.fromarray((glyph * 255).astype(np.uint8))
-        for d, t in self.tmpl.items():
+        for d, t in self.tmpl:
             th, tw = t.shape
             if abs(glyph.shape[1] - tw) > max(3, tw * 0.45):
                 continue
@@ -273,14 +276,15 @@ def close_point(star_x: int) -> Tuple[int, int]:
 # ------------------------------------------------------------------ 城堡面板
 @dataclass
 class CastlePanel:
-    label_xy: Tuple[int, int]           # 「Wall Durability／城牆耐久度」標籤左上角
+    label_xy: Tuple[int, int]           # 「Wall Durability／城牆耐久度」（關口是「Durability／耐久度」）標籤左上角
     lang: str                           # 認出的是哪一種語言的標籤（en / zh）
     durability: Optional[int]           # 城牆耐久度；讀不出來是 None
-    button: str                         # 右邊按鈕：red＝攻擊、yellow＝宣戰（保護期）、none＝沒找到
+    button: str                         # red＝攻擊、yellow＝宣戰（保護期）、own＝自己聯盟的城（駐守＋捐獻兩顆黃鈕）、none＝沒找到
     button_xy: Optional[Tuple[int, int]]  # 右邊按鈕中心
     side: str                           # 面板在畫面左半還是右半（關面板要點另一邊）
     score: float = 0.0
     digits: int = 0                     # 耐久度認出幾個數字（「0」只有 1 個；用來確認真的是 0，不是認漏）
+    kind: str = "wall"                  # wall＝城堡外圈格（城牆）、gate＝關口
 
     @property
     def wall_down(self) -> bool:
@@ -292,18 +296,19 @@ class CastlePanel:
         return self.button == "red" and (self.durability or 0) > 0
 
 
-_label_tmpls: Optional[Dict[str, np.ndarray]] = None
+_label_tmpls: Dict[str, Dict[str, np.ndarray]] = {}
 
 
-def label_templates() -> Dict[str, np.ndarray]:
-    global _label_tmpls
-    if _label_tmpls is None:
-        _label_tmpls = {}
+def label_templates(kind: str = "wall") -> Dict[str, np.ndarray]:
+    """kind＝wall：「Wall Durability／城牆耐久度」；gate：關口的「Durability／耐久度」（英文樣板是從城牆標籤裁的，還沒在英文關口面板上看過）。"""
+    if kind not in _label_tmpls:
+        out = {}
         for lang in ("en", "zh"):
-            p = os.path.join(TEMPLATE_DIR, f"label_wall_{lang}.png")
+            p = os.path.join(TEMPLATE_DIR, f"label_{kind}_{lang}.png")
             if os.path.exists(p):
-                _label_tmpls[lang] = to_gray(load_png(p))
-    return _label_tmpls
+                out[lang] = to_gray(load_png(p))
+        _label_tmpls[kind] = out
+    return _label_tmpls[kind]
 
 
 LABEL_MIN_SCORE = 0.75
@@ -311,10 +316,13 @@ LABEL_MIN_SCORE = 0.75
 VALUE_DX = (120, 280)
 
 
-def _text_mask(img: np.ndarray) -> np.ndarray:
-    """面板上的字是藍灰色（約 74,113,156），底是淺藍（約 200,225,240）。"""
+def _text_mask(img: np.ndarray, kind: str = "wall") -> np.ndarray:
+    """面板上的字是藍灰色（約 74,113,156），底是淺藍（約 200,225,240）。關口面板的數字比較深、偏灰（約 80,87,106）。"""
     a = img.astype(np.int16)
-    return (a.max(2) < 185) & (a[..., 2] - a[..., 0] > 45)
+    m = (a.max(2) < 185) & (a[..., 2] - a[..., 0] > 45)
+    if kind == "gate":
+        m |= (a.max(2) < 150) & (a[..., 2] - a[..., 0] > 10)
+    return m
 
 
 # 耐久度數字：字是反鋸齒的藍灰色，二值化後 3／8／0 容易混。改用灰階「墨水濃度」視窗（14×11）跟平均樣板做 NCC，
@@ -346,14 +354,14 @@ def _ncc(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / den) if den > 1e-9 else 0.0
 
 
-def durability_glyphs(img: np.ndarray, lx: int, ly: int, lh: int) -> List[np.ndarray]:
+def durability_glyphs(img: np.ndarray, lx: int, ly: int, lh: int, kind: str = "wall") -> List[np.ndarray]:
     """耐久度那一列的每個數字（逗號、雜點去掉），各自取成 14×11 的墨水視窗。"""
     y0, y1 = ly - 3, ly + lh + 3
     x0, x1 = lx + VALUE_DX[0], min(SCREEN_W, lx + VALUE_DX[1])
     if y0 < 0 or y1 > img.shape[0] or x0 >= x1:
         return []
     sub = img[y0:y1, x0:x1]
-    mask = _text_mask(sub)
+    mask = _text_mask(sub, kind)
     ink = _ink(sub)
     out = []
     for a, b in runs(mask.any(0)):
@@ -380,9 +388,9 @@ def classify_ink(win: np.ndarray) -> Tuple[str, float]:
 INK_MIN_SCORE = 0.6
 
 
-def read_durability(img: np.ndarray, lx: int, ly: int, lh: int) -> Tuple[Optional[int], int]:
+def read_durability(img: np.ndarray, lx: int, ly: int, lh: int, kind: str = "wall") -> Tuple[Optional[int], int]:
     """回傳 (耐久度, 認出幾個數字)。有任何一個字認不出來就是 (None, 0)，寧可再看一次也不要猜。"""
-    glyphs = durability_glyphs(img, lx, ly, lh)
+    glyphs = durability_glyphs(img, lx, ly, lh, kind)
     if not glyphs:
         return None, 0
     digits = []
@@ -415,35 +423,67 @@ def _big_blob(mask: np.ndarray, min_w: int, min_h: int, max_w: int = 400, max_h:
     return best
 
 
-def find_castle_panel(img: np.ndarray) -> Optional[CastlePanel]:
-    """畫面上有沒有城堡外圈格子的面板。內圈格子（守軍數量）、別的建築、空地都會回 None。"""
-    gray = to_gray(img)
+def _blobs(mask: np.ndarray, min_w: int, min_h: int, max_w: int = 400, max_h: int = 120
+           ) -> List[Tuple[int, int, int, int, int]]:
+    out = []
+    for c in components(mask):
+        x0, y0, x1, y1, n = c
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        if min_w <= w <= max_w and min_h <= h <= max_h and n > 0.45 * w * h:
+            out.append(c)
+    return out
+
+
+def _find_label(gray: np.ndarray, kind: str) -> Optional[Tuple[float, int, int, str, int]]:
     best = None
-    for lang, t in label_templates().items():
+    for lang, t in label_templates(kind).items():
         s, x, y = best_match(gray, t, (0, 60, SCREEN_W, 560))
         if s >= LABEL_MIN_SCORE and (best is None or s > best[0]):
             best = (s, x, y, lang, t.shape[0])
+    return best
+
+
+# 按鈕列在標籤下方的哪一段（y 相對標籤上緣）。關口面板多一行「守軍數量」、按鈕位置還沒看過（平常只寫「只有指定陣營的聯盟可攻打」），範圍放寬。
+BUTTON_DY = {"wall": (300, 430), "gate": (240, 430)}
+
+
+def find_castle_panel(img: np.ndarray) -> Optional[CastlePanel]:
+    """畫面上有沒有城堡外圈格子（城牆）或關口的面板。內圈格子（守軍數量）、別的建築、空地都會回 None。
+
+    「城牆耐久度」裡也有「耐久度」，所以先找城牆標籤，找不到才找關口標籤。
+    """
+    gray = to_gray(img)
+    kind = "wall"
+    best = _find_label(gray, "wall")
+    if best is None:
+        kind = "gate"
+        best = _find_label(gray, "gate")
     if best is None:
         return None
     s, lx, ly, lang, lh = best
-    dur, ndig = read_durability(img, lx, ly, lh)
-    # 按鈕列在標籤下方約 330–400 px、從標籤左邊往左 180 到往右 300 的範圍
-    bx0, by0 = max(0, lx - 180), min(SCREEN_H, ly + 300)
-    bx1, by1 = min(SCREEN_W, lx + 320), min(SCREEN_H, ly + 430)
+    dur, ndig = read_durability(img, lx, ly, lh, kind)
+    # 按鈕列在標籤下方、從標籤左邊往左 180 到往右 320 的範圍
+    dy0, dy1 = BUTTON_DY[kind]
+    bx0, by0 = max(0, lx - 180), min(SCREEN_H, ly + dy0)
+    bx1, by1 = min(SCREEN_W, lx + 320), min(SCREEN_H, ly + dy1)
     sub = img[by0:by1, bx0:bx1]
     button, bxy = "none", None
     if sub.size:
         red, yellow, _ = _color_masks(sub)
-        cands = []
-        for name, m in (("red", red), ("yellow", yellow)):
-            blob = _big_blob(m, 70, 25)
-            if blob:
-                cands.append((blob[4], name, blob))
-        if cands:
-            _, button, (x0, y0, x1, y1, _) = max(cands)
+        reds, yellows = _blobs(red, 70, 25), _blobs(yellow, 70, 25)
+        pick = None
+        if reds:
+            button, pick = "red", max(reds, key=lambda b: b[4])
+        elif len(yellows) >= 2:
+            # 自己聯盟的城：查看（藍）＋駐守（黃）＋捐獻（黃）。保護期的敵城只有查看＋宣戰一顆黃鈕。
+            button, pick = "own", max(yellows, key=lambda b: b[4])
+        elif yellows:
+            button, pick = "yellow", yellows[0]
+        if pick is not None:
+            x0, y0, x1, y1, _ = pick
             bxy = (bx0 + (x0 + x1) // 2, by0 + (y0 + y1) // 2)
     side = "left" if lx + 60 < SCREEN_W // 2 else "right"
-    return CastlePanel((lx, ly), lang, dur, button, bxy, side, s, ndig)
+    return CastlePanel((lx, ly), lang, dur, button, bxy, side, s, ndig, kind)
 
 
 # ------------------------------------------------------------------ 進攻視窗

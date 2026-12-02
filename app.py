@@ -1,6 +1,8 @@
 """攻城牆輔助器（Wall-Attacking Assistant Bot）——Infinity Kingdom 反覆攻擊城牆，背景操控 BlueStacks。
 
-  ▶ 開始   自動找主城 → 找離主城最近的城牆格 → 有空閒的隊伍就出兵；城牆破了（第二階段）或保護期就等下一輪
+  ▶ 開始   自動找主城 → 找目標格（在地圖上選的城市／關口，沒選就找離主城最近的城堡）→ 有空閒的隊伍就出兵；
+           城牆破了（第二階段）或保護期就等下一輪
+  🗺 選擇目標  開極北之地全圖，城市／關口分開，點一下選要打哪一個
   ■ 停止   或按 F8（不用切到這個視窗）
 設定、記錄都放在程式旁邊：config.json、app_log.txt、debug\\（看不懂的畫面截圖）。
 """
@@ -24,7 +26,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 VK_F8 = 0x77
 
 
@@ -86,6 +88,15 @@ class App:
         self.v_lang = tk.StringVar(value="English" if i18n.LANG == "en" else "中文")
         self.v_state = tk.StringVar()
         self.v_stats = tk.StringVar()
+        self.v_place = tk.StringVar()
+        self.realm = None
+        try:
+            import places
+            self.realm = places.load_realm()
+        except (OSError, ValueError, KeyError):
+            pass
+        self.place = self.realm.find(self.cfg.get("place")) if self.realm else None
+        self.auto_found = None                 # 自動模式上次找到的城堡（只顯示用）
 
         self.build()
         self.retext()
@@ -131,19 +142,32 @@ class App:
         tg = ttk.LabelFrame(self.root)
         tg.pack(fill="x", **pad)
         W["tgt"] = tg
+        pf = ttk.Frame(tg)
+        pf.grid(row=0, column=0, columnspan=3, sticky="we", padx=6, pady=(4, 2))
+        W["place_lbl"] = ttk.Label(pf)
+        W["place_lbl"].pack(side="left")
+        ttk.Label(pf, textvariable=self.v_place, font=("Microsoft JhengHei UI", 10, "bold")).pack(side="left", padx=4)
+        bf = ttk.Frame(tg)
+        bf.grid(row=1, column=0, columnspan=3, sticky="w", padx=6, pady=2)
+        W["pick"] = ttk.Button(bf, command=self.open_map)
+        W["pick"].pack(side="left")
+        W["clear"] = ttk.Button(bf, command=self.clear_place)
+        W["clear"].pack(side="left", padx=6)
+        if self.realm is None:
+            W["pick"].configure(state="disabled")
         W["auto"] = ttk.Checkbutton(tg, variable=self.v_auto)
-        W["auto"].grid(row=0, column=0, columnspan=3, sticky="w", padx=6, pady=2)
+        W["auto"].grid(row=2, column=0, columnspan=3, sticky="w", padx=6, pady=2)
         W["target_lbl"] = ttk.Label(tg)
-        W["target_lbl"].grid(row=1, column=0, sticky="w", padx=6, pady=2)
-        ttk.Entry(tg, textvariable=self.v_target, width=12).grid(row=1, column=1, sticky="w")
+        W["target_lbl"].grid(row=3, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(tg, textvariable=self.v_target, width=12).grid(row=3, column=1, sticky="w")
         W["home_lbl"] = ttk.Label(tg, foreground="#666")
-        W["home_lbl"].grid(row=1, column=2, sticky="w", padx=8)
+        W["home_lbl"].grid(row=3, column=2, sticky="w", padx=8)
         W["poll_lbl"] = ttk.Label(tg)
-        W["poll_lbl"].grid(row=2, column=0, sticky="w", padx=6, pady=2)
-        ttk.Entry(tg, textvariable=self.v_poll, width=6).grid(row=2, column=1, sticky="w")
+        W["poll_lbl"].grid(row=4, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(tg, textvariable=self.v_poll, width=6).grid(row=4, column=1, sticky="w")
         W["rounds_lbl"] = ttk.Label(tg)
-        W["rounds_lbl"].grid(row=3, column=0, sticky="w", padx=6, pady=(2, 6))
-        ttk.Entry(tg, textvariable=self.v_rounds, width=6).grid(row=3, column=1, sticky="w")
+        W["rounds_lbl"].grid(row=5, column=0, sticky="w", padx=6, pady=(2, 6))
+        ttk.Entry(tg, textvariable=self.v_rounds, width=6).grid(row=5, column=1, sticky="w")
 
         run = ttk.Frame(self.root)
         run.pack(fill="x", **pad)
@@ -181,7 +205,11 @@ class App:
         W["teams_hint"].configure(text=tr("只派勾選的隊伍，照編號輪流派；輪到的還在行軍就換下一隊。",
                                           "Only ticked teams are sent, taking turns; a team still marching is skipped."))
         W["tgt"].configure(text=tr("目標", "Target"))
-        W["auto"].configure(text=tr("每次開始都自動找離主城最近的城牆格", "Find the wall tile nearest your city every time I start"))
+        W["place_lbl"].configure(text=tr("要打：", "Attack:"))
+        W["pick"].configure(text=tr("🗺 選擇目標…", "🗺 Choose target…"))
+        W["clear"].configure(text=tr("清除（改回自動）", "Clear (automatic)"))
+        self.show_place()
+        W["auto"].configure(text=tr("每次開始都重新找主城、確認目標格", "Re-locate your city and re-check the target tile every time I start"))
         W["target_lbl"].configure(text=tr("目標格座標 X,Y", "Target tile X,Y"))
         W["poll_lbl"].configure(text=tr("等下一輪時每幾秒看一次", "While waiting, check every (seconds)"))
         W["rounds_lbl"].configure(text=tr("打完幾輪就停（0＝不限）", "Stop after N rounds (0 = no limit)"))
@@ -193,6 +221,47 @@ class App:
         if not self.v_state.get() or self.worker is None:
             self.v_state.set(tr("待命", "Ready"))
         self.show_stats(None)
+
+    def show_place(self) -> None:
+        if self.place is not None:
+            self.v_place.set(self.place.describe())
+        else:
+            text = tr("自動：離主城最近的城堡（自己聯盟的城會跳過）",
+                      "Automatic: the castle nearest your city (your alliance's castles are skipped)")
+            if self.auto_found is not None:
+                text += "\n" + tr(f"這次找到：{self.auto_found.describe()}", f"Found: {self.auto_found.describe()}")
+            self.v_place.set(text)
+
+    def open_map(self) -> None:
+        if self.realm is None or self.worker is not None:
+            return
+        from map_picker import MapPicker
+        home = tuple(self.cfg["home"]) if self.cfg.get("home") else None
+        MapPicker(self.root, self.realm, self.place, home, self.set_place)
+
+    def set_place(self, place) -> None:
+        import places
+        old = self.place
+        self.place = place
+        self.cfg["place"] = place.to_config()
+        tgt = parse_xy(self.v_target.get()) if self.v_target.get().strip() else None
+        if place != old and (tgt is None or not places.belongs_to(place, tgt)):
+            self.v_target.set("")          # 舊的目標格不是這個地點的：開始時重新找
+            self.cfg["target"] = None
+        self.persist()
+        self.show_place()
+        self.log(tr(f"目標改成 {place.describe()}", f"Target set to {place.describe()}"))
+
+    def clear_place(self) -> None:
+        if self.worker is not None or self.place is None:
+            return
+        self.place = None
+        self.cfg["place"] = None
+        self.v_target.set("")
+        self.cfg["target"] = None
+        self.persist()
+        self.show_place()
+        self.log(tr("目標改回自動（離主城最近的城堡）", "Target set back to automatic (the castle nearest your city)"))
 
     def change_lang(self) -> None:
         lang = "en" if self.v_lang.get() == "English" else "zh"
@@ -262,7 +331,7 @@ class App:
             if target is None:
                 messagebox.showwarning("", tr("目標格座標請填成「864,119」這樣。", "Type the target tile like \"864,119\"."))
                 return None
-        if not self.v_auto.get() and target is None:
+        if not self.v_auto.get() and target is None and self.place is None:
             messagebox.showwarning("", tr("沒有勾自動找目標，就要填目標格座標。",
                                           "Type a target tile, or tick automatic target finding."))
             return None
@@ -274,7 +343,8 @@ class App:
             return None
         self.cfg.update({"serial": self.v_serial.get().strip() or "127.0.0.1:5555", "teams": teams,
                          "target": list(target) if target else None, "auto_target": bool(self.v_auto.get()),
-                         "wait_poll": poll, "max_rounds": rounds})
+                         "wait_poll": poll, "max_rounds": rounds,
+                         "place": self.place.to_config() if self.place else None})
         self.persist()
         return self.cfg
 
@@ -321,10 +391,12 @@ class App:
         from bot import Bot, Settings
         s = Settings(teams=cfg["teams"], home=tuple(cfg["home"]) if cfg.get("home") else None,
                      target=tuple(cfg["target"]) if cfg.get("target") else None, auto_target=cfg["auto_target"],
-                     wait_poll=cfg["wait_poll"], max_rounds=cfg["max_rounds"])
+                     wait_poll=cfg["wait_poll"], max_rounds=cfg["max_rounds"], place=self.place)
         self.stop_event = threading.Event()
         self.widgets["start"].configure(state="disabled")
         self.widgets["stop"].configure(state="normal")
+        self.widgets["pick"].configure(state="disabled")
+        self.widgets["clear"].configure(state="disabled")
         self.v_state.set(tr("啟動中…", "Starting…"))
         self.log(tr("開始", "Start"))
 
@@ -347,6 +419,8 @@ class App:
                 result = ("error", f"{type(e).__name__}: {e}")
             finally:
                 if bot is not None:
+                    if self.place is None:
+                        self.auto_found = bot.place
                     self.cfg["home"] = list(bot.s.home) if bot.s.home else None
                     if bot.s.target:
                         self.cfg["target"] = list(bot.s.target)
@@ -368,6 +442,8 @@ class App:
             self.v_target.set(f"{tgt[0]},{tgt[1]}")
         self.widgets["start"].configure(state="normal")
         self.widgets["stop"].configure(state="disabled")
+        self.widgets["pick"].configure(state="normal" if self.realm is not None else "disabled")
+        self.widgets["clear"].configure(state="normal")
         self.retext()
         if kind == "stop":
             self.log(msg)

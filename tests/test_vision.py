@@ -37,6 +37,19 @@ class TopCoords(unittest.TestCase):
     def test_wrong_size(self):
         self.assertIsNone(V.read_top_coords(np.zeros((360, 640, 3), np.uint8)))
 
+    def test_emulator_1600x900(self):
+        """模擬器 1600×900 縮成 1280×720 後字比較小：舊版把 8 讀成 3、6 讀成 5、9 讀成 3。"""
+        import json
+        strip = np.asarray(Image.open(os.path.join(FIX, "top_coords_1600x900.webp")).convert("RGB"))
+        with open(os.path.join(FIX, "top_coords_1600x900.json")) as f:
+            want = [tuple(v) for v in json.load(f)]
+        self.assertEqual(strip.shape[0], 44 * len(want))
+        for i, xy in enumerate(want):
+            img = np.zeros((720, 1280, 3), np.uint8)
+            img[0:44, 530:730] = strip[44 * i:44 * (i + 1)]
+            with self.subTest(xy=xy):
+                self.assertEqual(V.read_top_coords(img), xy)
+
 
 class CastlePanel(unittest.TestCase):
     def test_attack_panel(self):
@@ -71,6 +84,25 @@ class CastlePanel(unittest.TestCase):
                 p = V.find_castle_panel(load(name))
                 self.assertEqual((p.lang, p.button, p.durability), (lang, "yellow", 1648000000))
                 self.assertFalse(p.attackable)
+
+    def test_own_alliance_castle(self):
+        """自己聯盟的城：查看＋駐守＋捐獻（兩顆黃鈕），不是保護期。"""
+        for name, lang, dur in (("panel_en_own", "en", 1616000000), ("panel_zh_own_1600", "zh", 1267731235)):
+            with self.subTest(name=name):
+                p = V.find_castle_panel(load(name))
+                self.assertEqual((p.kind, p.lang, p.button, p.durability), ("wall", lang, "own", dur))
+                self.assertFalse(p.attackable)
+
+    def test_checkpoint_panel(self):
+        """關口面板：「耐久度」＋守軍數量；沒開打時只有一行字、沒有按鈕。"""
+        p = V.find_castle_panel(load("gate_zh_closed_1600"))
+        self.assertEqual((p.kind, p.lang, p.button, p.durability, p.side), ("gate", "zh", "none", 1800000000, "right"))
+        self.assertFalse(p.attackable)
+
+    def test_wall_panels_are_not_gates(self):
+        for name in ("panel_en_red_left", "panel_zh_protected", "panel_en_wall_down"):
+            with self.subTest(name=name):
+                self.assertEqual(V.find_castle_panel(load(name)).kind, "wall")
 
     def test_not_castle(self):
         """內圈格（守軍數量）、別人主城（有紅色 Attack！）、自己主城、一般地圖都不能當成城堡面板。"""

@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import bot as B  # noqa: E402
+import places as P  # noqa: E402
 import vision as V  # noqa: E402
 
 FIX = os.path.join(HERE, "fixtures")
@@ -70,6 +71,8 @@ class FakeGame:
         self.panel_img = None
         self.in_city = False
         self.cards_work = True       # False＝點卡片沒反應（測退路）
+        self.extra = {}              # 其他格子點下去出哪一張面板：{(x, y): 截圖名稱}
+        self.jumps = []              # 跳轉過的座標
 
     # -- 畫面 --
     def screenshot(self):
@@ -97,6 +100,8 @@ class FakeGame:
             return load("panel_en_red_left")
         if self.phase == "wall_down":
             return load("panel_en_wall_down_left")
+        if self.phase == "own":
+            return load("panel_en_own")
         return load("panel_en_protected")
 
     # -- 動作 --
@@ -110,13 +115,17 @@ class FakeGame:
             elif near(p, B.JUMP_PIN):
                 if len(self.typed) >= 2:
                     self.camera = (self.typed[-2], self.typed[-1])
+                    self.jumps.append(self.camera)
             elif near(p, B.HOME_BUTTON):
                 if self.camera == self.home:
                     self.state = "city"
                 else:
                     self.camera = self.home
             elif near(p, B.TILE_TAP):
-                if self.camera in OUTER:
+                if self.camera in self.extra:
+                    self.panel_img = load(self.extra[self.camera])
+                    self.state = "panel"
+                elif self.camera in OUTER:
                     self.panel_img = self._panel_for()
                     self.state = "panel"
                 elif self.camera in CASTLE:
@@ -135,7 +144,7 @@ class FakeGame:
             self.state = "map"
         elif self.state == "panel":
             panel = V.find_castle_panel(self.panel_img)
-            if near(p, panel.button_xy, 40):
+            if panel.button_xy is not None and near(p, panel.button_xy, 40):
                 if panel.button != "red" or panel.wall_down:
                     self.forbidden.append(("pressed_" + self.phase, p))
                 self.state = "dialog"
@@ -332,6 +341,101 @@ class Targeting(unittest.TestCase):
         self.assertEqual(len(c), 24)
         self.assertEqual(c[:2], [(9, 10), (11, 10)])
         self.assertNotIn((10, 10), c)
+
+
+SVOL = P.Place("Svol", "斯維爾", P.CITY, 15, 861, 120)
+OWN = P.Place("Ourtown", "自己城", P.CITY, 15, 867, 122)      # 牆在 X 867–870、Y 119–123，比斯維爾離主城近
+GATE = P.Place("Neti Gate", "涅蒂門", P.GATE, 16, 809, 85)
+
+
+def realm(*places):
+    return P.Realm("Test", "測試", list(places), None, (0, 0), None)
+
+
+def own_tiles():
+    return {(x, y): "panel_en_own" for x in range(867, 871) for y in range(119, 124)}
+
+
+class MapTargets(unittest.TestCase):
+    def harness(self, game, settings, places):
+        h = Harness(game, settings)
+        h.stop_after_waits = 99
+        h.bot._realm = realm(*places)
+        return h
+
+    def test_auto_skips_own_alliance_castle(self):
+        """最近的城是自己聯盟的（駐守／捐獻）：跳過、改打下一座最近的。"""
+        game = FakeGame(camera=(735, 260), home=(866, 118))
+        game.extra = own_tiles()
+        h = self.harness(game, B.Settings(), [OWN, SVOL])
+        h.bot.prepare()
+        self.assertEqual(h.bot.s.target, (864, 118))
+        self.assertEqual(h.bot.place, SVOL)
+        self.assertEqual(game.forbidden, [])
+        self.assertTrue(any("自己城" in m or "Ourtown" in m for m in h.logs))
+        self.assertTrue(any("斯維爾" in m or "Svol" in m for m in h.logs if "開始攻打" in m or "Attacking" in m))
+
+    def test_auto_finds_castle_beyond_old_radius(self):
+        """主城離城牆 5 格以上（舊版 ±4 格找不到）：用地圖資料直接算。"""
+        game = FakeGame(camera=(735, 260), home=(870, 119))
+        h = self.harness(game, B.Settings(), [SVOL])
+        h.bot.prepare()
+        self.assertEqual(h.bot.s.target, (864, 119))
+        self.assertLessEqual(len(game.jumps), 6)
+
+    def test_selected_place_only_probes_its_tiles(self):
+        game = FakeGame(camera=(735, 260), home=(866, 118))
+        game.extra = own_tiles()
+        h = self.harness(game, B.Settings(place=SVOL), [OWN, SVOL])
+        h.bot.prepare()
+        self.assertEqual(h.bot.s.target, (864, 118))
+        cands = set(P.wall_candidates(SVOL))
+        self.assertTrue(all(j in cands for j in game.jumps), game.jumps)
+        self.assertEqual(game.forbidden, [])
+
+    def test_selected_place_replaces_old_target(self):
+        """設定裡的舊目標不屬於選的地點：重新找。"""
+        game = FakeGame(camera=(735, 260), home=(866, 118))
+        game.extra = own_tiles()
+        h = self.harness(game, B.Settings(place=SVOL, home=(866, 118), target=(867, 119)), [OWN, SVOL])
+        h.bot.prepare()
+        self.assertEqual(h.bot.s.target, (864, 118))
+
+    def test_selected_own_castle_stops(self):
+        import tempfile
+        game = FakeGame(camera=(735, 260), home=(866, 118))
+        game.extra = own_tiles()
+        h = self.harness(game, B.Settings(place=OWN), [OWN, SVOL])
+        h.bot.debug_dir = tempfile.mkdtemp()
+        e = h.run()
+        self.assertIsNotNone(e)
+        self.assertTrue("聯盟" in e.reason or "alliance" in e.reason)
+        self.assertEqual(game.forbidden, [])
+        self.assertEqual(game.sent, [])
+
+    def test_closed_checkpoint_stops_with_screenshot(self):
+        """關口面板沒有攻擊按鈕（只有指定陣營可攻打）：停下來存截圖，什麼都不按。"""
+        import tempfile
+        game = FakeGame(camera=(735, 260), home=(820, 90))
+        game.extra = {(809, 85): "gate_zh_closed_1600"}
+        h = self.harness(game, B.Settings(place=GATE), [GATE, SVOL])
+        h.bot.debug_dir = tempfile.mkdtemp()
+        e = h.run()
+        self.assertIsNotNone(e)
+        self.assertTrue("不能攻打" in e.reason or "can't be attacked" in e.reason)
+        self.assertTrue(e.shot and os.path.exists(e.shot))
+        self.assertEqual(game.jumps[0], (809, 85))      # 關口先試錨點
+        self.assertEqual(game.sent, [])
+
+    def test_target_turns_own_mid_run_stops(self):
+        """打到一半城變成自己聯盟的（駐守／捐獻）：停下來，不按黃鈕。"""
+        game = FakeGame(phase="own")
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        h.bot._realm = realm(SVOL)
+        e = h.run()
+        self.assertIsNotNone(e)
+        self.assertTrue("聯盟" in e.reason or "alliance" in e.reason)
+        self.assertEqual(game.forbidden, [])
 
 
 class UnknownScreen(unittest.TestCase):

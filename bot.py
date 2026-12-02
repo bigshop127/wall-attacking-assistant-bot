@@ -1,5 +1,10 @@
 """攻城牆的主流程（跟介面分開，測試時換成假的裝置）。
 
+目標怎麼找（prepare）：
+  * 介面上選了城市／關口（Settings.place）→ 只試那個地點的格子，離主城近的先試
+  * 沒選＝自動：按左下主城鈕讀出主城座標 → 用 data/frozen_realm.json 算出離主城最近的城堡，
+    一格一格試它的外圈格（近的先）；自己聯盟的城（面板上是駐守＋捐獻）跳過、換下一座
+
 一次出兵＝三下（跟使用者原本的巨集一樣），但每一下之前都先看畫面確認：
   1. 鏡頭在目標格上（上方座標＝目標；不是就用座標跳轉過去，跳轉後點 (640,265) 就是那一格）
   2. 左側隊伍欄有勾選的隊伍是空閒的（駐防中／待命中；行軍中＝紅色交叉劍＝等）
@@ -23,6 +28,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 
+import places as P
 import vision as V
 from i18n import tr
 
@@ -35,6 +41,7 @@ CLOSE_LEFT_PANEL = (1000, 300)   # 面板在左邊時點這裡關（面板外面
 CLOSE_RIGHT_PANEL = (250, 450)   # 面板在右邊／中間時點這裡關
 CLOSE_DIALOG = (1000, 400)       # 進攻視窗外面
 KEY_MOVE_END, KEY_DEL = 123, 67
+PROBE_WAIT = 3.5                 # 找目標時點一格後最多等面板幾秒
 
 
 class StopBot(Exception):
@@ -54,7 +61,9 @@ class Settings:
     auto_target: bool = True                      # 每次開始都重新確認目標（主城搬家也找得到）
     wait_poll: float = 20.0                       # 等下一輪時多久看一次
     max_rounds: int = 0                           # 打完幾輪就停（0＝不限）
-    probe_radius: int = 4                         # 找目標格時從主城往外找幾格
+    probe_radius: int = 4                         # 沒有地圖資料時：從主城往外找幾格
+    place: Optional[P.Place] = None               # 在地圖上選的城市／關口；None＝自動找離主城最近的城堡
+    auto_cities: int = 3                          # 自動模式最多試幾座最近的城堡（自己聯盟的城會跳過）
 
 
 @dataclass
@@ -69,7 +78,7 @@ class Bot:
     def __init__(self, device, settings: Settings, log: Callable[[str], None] = print,
                  stop_event: Optional[threading.Event] = None, debug_dir: Optional[str] = None,
                  on_stats: Optional[Callable[[Stats], None]] = None, sleep: Callable[[float], None] = None,
-                 now: Callable[[], float] = time.monotonic) -> None:
+                 now: Callable[[], float] = time.monotonic, realm: Optional[P.Realm] = None) -> None:
         self.dev = device
         self.s = settings
         self.log = log
@@ -83,6 +92,9 @@ class Bot:
         self.misses = 0
         self._force_jump = False
         self._next_idx = 0               # 輪轉：下一個輪到第幾隊（勾選隊伍排序後的索引）
+        self._realm = realm
+        self.place: Optional[P.Place] = settings.place    # 目前在打的地點（自動模式找到後才知道）
+        self._probe_img: Optional[np.ndarray] = None
 
     # ------------------------------------------------------------ 基本動作
     def _real_sleep(self, sec: float) -> None:
@@ -218,6 +230,16 @@ class Bot:
                                   "Couldn't read your city's coordinates after tapping the city button."), "home")
         raise AssertionError  # pragma: no cover
 
+    def realm(self) -> Optional[P.Realm]:
+        if self._realm is None:
+            try:
+                self._realm = P.load_realm()
+            except (OSError, ValueError, KeyError) as e:
+                self.log(tr(f"讀不到地圖資料（{e}），改成從主城往外一格一格找",
+                            f"Couldn't load the map data ({e}); searching tile by tile around your city"))
+                self._realm = False  # type: ignore[assignment]
+        return self._realm or None
+
     def candidates(self, home: Tuple[int, int]) -> List[Tuple[int, int]]:
         r = self.s.probe_radius
         out = [(home[0] + dx, home[1] + dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1) if (dx, dy) != (0, 0)]
@@ -225,45 +247,147 @@ class Bot:
         return out
 
     def probe(self, xy: Tuple[int, int]) -> Optional[V.CastlePanel]:
-        """跳到這一格、點一下：是城堡外圈格就回傳面板（已關掉）。別的東西只點面板外面關掉，不按任何按鈕。"""
+        """跳到這一格、點一下：是城牆格或關口就回傳面板（已關掉）。別的東西只點面板外面關掉，不按任何按鈕。"""
         self.jump(xy)
         self.tap(TILE_TAP)
-        panel, img = self.wait_for(V.find_castle_panel, 1.8)
+        seen: Dict[str, object] = {"other": 0}
+
+        def check(im: np.ndarray):
+            p = V.find_castle_panel(im)
+            if p is not None:
+                seen["p"] = p
+                if p.button != "none":      # 按鈕可能比面板晚一點出來
+                    return p
+                return None
+            # 開的是別的面板（別人主城、內圈格…）連看到兩次就不用再等了
+            if V.find_any_panel(im) is not None:
+                seen["other"] = int(seen["other"]) + 1  # type: ignore[arg-type]
+                if int(seen["other"]) >= 2:  # type: ignore[arg-type]
+                    return "other"
+            return None
+
+        # 第 2 台（1600×900）截一張要 0.7 秒、面板有時 1 秒多才出來：等久一點
+        panel, img = self.wait_for(check, PROBE_WAIT)
+        if not isinstance(panel, V.CastlePanel):
+            panel = seen.get("p")
+        self._probe_img = img
         if panel is not None:
             self.close_panel(panel)
             return panel
-        # 不是城堡外圈格：可能開了別人／自己主城、內圈格的面板 → 只點外面關掉；什麼都沒開就不點
+        # 不是城牆格：可能開了別人／自己主城、內圈格的面板 → 只點外面關掉；什麼都沒開就不點
         self.close_any_panel(img)
         return None
 
+    def search_place(self, place: P.Place, home: Optional[Tuple[int, int]]
+                     ) -> Tuple[Optional[Tuple[int, int]], str, Optional[V.CastlePanel]]:
+        """一格一格試這個地點（離主城近的先），回傳 (格子, 狀態, 面板)。
+        狀態：found＝找到可以打（紅）或保護期（黃）的格子；own＝自己聯盟的城；closed＝關口現在沒有攻擊按鈕；none＝都不是。"""
+        want = "wall" if place.is_city else "gate"
+        for c in P.wall_candidates(place, home):
+            self.log(tr(f"看看 {c[0]},{c[1]}…", f"Checking {c[0]},{c[1]}…"))
+            panel = self.probe(c)
+            if panel is None or panel.kind != want:
+                continue
+            if panel.button == "own":
+                return c, "own", panel
+            if panel.button in ("red", "yellow"):
+                return c, "found", panel
+            if want == "gate":
+                return c, "closed", panel
+        return None, "none", None
+
     def find_target(self, home: Tuple[int, int]) -> Tuple[int, int]:
+        if self.s.place is not None:
+            return self.find_in_place(self.s.place, home)
+        realm = self.realm()
+        if realm is None:
+            return self.find_target_nearby(home)
+        self.set_state(tr("找離主城最近的城堡", "Finding the castle nearest your city"))
+        cities = sorted(realm.of_type(P.CITY), key=lambda p: (P.distance(p, home), p.x, p.y))
+        tried = []
+        for city in cities[:max(1, self.s.auto_cities)]:
+            self.log(tr(f"離主城最近的城堡：{city.describe()}，約 {P.distance(city, home):.0f} 格",
+                        f"Nearest castle: {city.describe()}, about {P.distance(city, home):.0f} tiles away"))
+            xy, status, panel = self.search_place(city, home)
+            if status == "found":
+                self.place = city
+                self.log_target(xy, panel)
+                return xy  # type: ignore[return-value]
+            if status == "own":
+                self.log(tr(f"{city.label()} 是你們聯盟的城（只能駐守／捐獻），換下一座",
+                            f"{city.label()} belongs to your alliance (Garrison/Donate only), trying the next one"))
+            else:
+                self.log(tr(f"{city.label()} 找不到城牆格，換下一座", f"No wall tile found at {city.label()}, trying the next one"))
+            tried.append(city.label())
+        self.fail(self.shot(), tr(f"離主城最近的 {len(tried)} 座城堡（{'、'.join(tried)}）都不能打。請按「選擇目標」在地圖上指定要打哪一座。",
+                                  f"None of the {len(tried)} castles nearest your city ({', '.join(tried)}) can be attacked. "
+                                  "Use \"Choose target\" to pick one on the map."), "no_target")
+        raise AssertionError  # pragma: no cover
+
+    def find_in_place(self, place: P.Place, home: Optional[Tuple[int, int]]) -> Tuple[int, int]:
+        self.set_state(tr(f"找 {place.label()} 離主城最近的格子", f"Finding the tile of {place.label()} nearest your city"))
+        xy, status, panel = self.search_place(place, home)
+        img = self._probe_img if self._probe_img is not None else self.shot()
+        if status == "found":
+            self.place = place
+            self.log_target(xy, panel)
+            return xy  # type: ignore[return-value]
+        if status == "own":
+            self.fail(img, tr(f"{place.describe()} 是你們聯盟的城（面板上只有駐守／捐獻），不能攻打。請選別的目標。",
+                              f"{place.describe()} belongs to your alliance (only Garrison/Donate), so it can't be attacked. "
+                              "Pick another target."), "own_castle")
+        if status == "closed":
+            self.fail(img, tr(f"{place.describe()} 現在不能攻打（關口面板上沒有攻擊按鈕，例如「只有指定陣營的聯盟可攻打」）。截圖已存到 debug 資料夾。",
+                              f"{place.describe()} can't be attacked now (no attack button on the checkpoint panel). "
+                              "A screenshot was saved to the debug folder."), "gate_closed")
+        what = tr("城牆格", "wall tile") if place.is_city else tr("關口面板", "checkpoint panel")
+        self.fail(img, tr(f"在 {place.describe()} 找不到{what}。", f"Couldn't find a {what} at {place.describe()}."), "no_target")
+        raise AssertionError  # pragma: no cover
+
+    def find_target_nearby(self, home: Tuple[int, int]) -> Tuple[int, int]:
+        """沒有地圖資料時的舊做法：從主城往外一格一格找。"""
         self.set_state(tr("找離主城最近的城牆格", "Finding the wall tile nearest your city"))
         for c in self.candidates(home):
             self.log(tr(f"看看 {c[0]},{c[1]}…", f"Checking {c[0]},{c[1]}…"))
             panel = self.probe(c)
-            if panel is not None and panel.button in ("red", "yellow"):
-                self.log(tr(f"目標格：{c[0]},{c[1]}（城牆耐久度 {fmt(panel.durability)}）",
-                            f"Target tile: {c[0]},{c[1]} (wall durability {fmt(panel.durability)})"))
+            if panel is not None and panel.kind == "wall" and panel.button in ("red", "yellow"):
+                self.log_target(c, panel)
                 return c
         self.fail(self.shot(), tr("主城附近找不到城堡的城牆格。可以在介面上手動填目標格座標。",
                                   "No castle wall tile found near your city. You can type the target tile manually."),
                   "no_target")
         raise AssertionError  # pragma: no cover
 
+    def log_target(self, xy, panel: Optional[V.CastlePanel]) -> None:
+        dur = fmt(panel.durability if panel else None)
+        if panel is not None and panel.kind == "gate":
+            self.log(tr(f"目標格：{xy[0]},{xy[1]}（關口耐久度 {dur}）", f"Target tile: {xy[0]},{xy[1]} (checkpoint durability {dur})"))
+        else:
+            self.log(tr(f"目標格：{xy[0]},{xy[1]}（城牆耐久度 {dur}）", f"Target tile: {xy[0]},{xy[1]} (wall durability {dur})"))
+
     def verify_target(self, xy: Tuple[int, int]) -> bool:
         panel = self.probe(xy)
-        return panel is not None and panel.button in ("red", "yellow")
+        if panel is None or panel.button not in ("red", "yellow"):
+            return False
+        return self.s.place is None or panel.kind == ("wall" if self.s.place.is_city else "gate")
 
     def prepare(self) -> None:
-        if self.s.auto_target or self.s.target is None:
+        place = self.s.place
+        if place is not None or self.s.auto_target or self.s.target is None:
             home = self.detect_home()
             # 鏡頭回主城時停的格子會差一兩格（同一座主城量過 865,119 和 866,118），差 2 格內算同一個
             moved = self.s.home is None or max(abs(home[0] - self.s.home[0]), abs(home[1] - self.s.home[1])) > 2
-            if moved or self.s.target is None or not self.verify_target(self.s.target):
+            kept = self.s.target is not None and (place is None or P.belongs_to(place, self.s.target))
+            if moved or not kept or not self.verify_target(self.s.target):
                 self.s.home = home
+                self.place = place
                 self.s.target = self.find_target(home)
-        self.log(tr(f"開始攻打 {self.s.target[0]},{self.s.target[1]}，使用第 {list_teams(self.s.teams)} 隊",
-                    f"Attacking {self.s.target[0]},{self.s.target[1]} with team(s) {list_teams(self.s.teams)}"))
+        realm = self.realm()
+        if self.place is None and realm is not None:
+            self.place = P.place_of(realm.places, self.s.target)
+        where = (tr(f"{self.place.describe()}的 ", f"{self.place.describe()}, tile ") if self.place else "")
+        self.log(tr(f"開始攻打 {where}{self.s.target[0]},{self.s.target[1]}，使用第 {list_teams(self.s.teams)} 隊",
+                    f"Attacking {where}{self.s.target[0]},{self.s.target[1]} with team(s) {list_teams(self.s.teams)}"))
 
     # ------------------------------------------------------------ 出兵
     def open_panel(self, coords: Optional[Tuple[int, int]] = None) -> Tuple[Optional[V.CastlePanel], np.ndarray]:
@@ -275,9 +399,18 @@ class Bot:
             self._force_jump = False
         self.tap(TILE_TAP)
         self.sleep(0.3)                 # 面板彈出動畫
-        panel, img = self.wait_for(lambda im: (p := V.find_castle_panel(im)) is not None and p.button != "none" and p,
-                                   2.5)
-        return panel, img  # type: ignore[return-value]
+        seen: Dict[str, V.CastlePanel] = {}
+
+        def check(im: np.ndarray):
+            p = V.find_castle_panel(im)
+            if p is not None:
+                seen["p"] = p
+                if p.button != "none":
+                    return p
+            return None
+
+        panel, img = self.wait_for(check, PROBE_WAIT)
+        return (panel or seen.get("p")), img  # type: ignore[return-value]
 
     def idle_teams(self, img: np.ndarray) -> Tuple[List[int], bool]:
         """左側隊伍欄：(勾選且空閒的隊伍, 看得懂隊伍欄嗎)。"""
@@ -292,6 +425,17 @@ class Bot:
         if known and not idle:
             return "busy"
         panel, img = self.open_panel(coords)
+        if panel is not None and panel.button == "own":
+            self.close_panel(panel)
+            self.fail(img, self.own_message(), "own_castle")
+        if panel is not None and panel.button == "none":
+            # 城牆面板但按鈕還沒出來：當作沒打開（下面 close_any_panel 會關掉它，只關一次）
+            if panel.kind == "gate":
+                self.close_panel(panel)
+                self.fail(img, tr("關口面板上沒有攻擊按鈕（可能不是你們陣營可以打的關口）。截圖已存到 debug 資料夾。",
+                                  "The checkpoint panel has no attack button (your faction may not be allowed to attack it). "
+                                  "A screenshot was saved to the debug folder."), "gate_closed")
+            panel = None
         if panel is None:
             self.misses += 1
             if self.misses >= 4:
@@ -311,7 +455,9 @@ class Bot:
         if panel.wall_down:
             self.close_panel(panel)
             self.zero_seen += 1
-            return "wall_down" if self.zero_seen >= 2 else "retry"
+            if self.zero_seen < 2:
+                return "retry"
+            return "gate_down" if panel.kind == "gate" else "wall_down"
         self.zero_seen = 0
         if panel.durability is None:
             self.close_panel(panel)
@@ -378,6 +524,11 @@ class Bot:
                 return t
         return None
 
+    def own_message(self) -> str:
+        name = self.place.describe() if self.place else tr("目標", "The target")
+        return tr(f"{name} 現在是你們聯盟的城（面板上只有駐守／捐獻），停止攻打。",
+                  f"{name} now belongs to your alliance (only Garrison/Donate on the panel), stopping.")
+
     def force_rejump(self) -> None:
         self._force_jump = True
 
@@ -395,6 +546,8 @@ class Bot:
             if panel.durability is not None:
                 self.stats.durability = panel.durability
             self.close_panel(panel)
+            if panel.button == "own":
+                self.fail(img, self.own_message(), "own_castle")
             if panel.attackable:
                 self.log(tr("新的一輪開始了，繼續攻擊", "A new round has started, attacking again"))
                 return
@@ -421,6 +574,10 @@ class Bot:
             if r == "retry":
                 self.sleep(0.3)
                 continue
+            if r == "gate_down":
+                self.stats.rounds += 1
+                raise StopBot(tr(f"關口已破（耐久度 0），共出兵 {self.stats.attacks} 次，停止",
+                                 f"The checkpoint is down (durability 0). {self.stats.attacks} attacks sent, stopping"))
             if r == "wall_down":
                 self.stats.rounds += 1
                 self.zero_seen = 0

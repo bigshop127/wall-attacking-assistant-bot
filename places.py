@@ -153,6 +153,21 @@ def belongs_to(p: Place, xy: Tuple[int, int]) -> bool:
     return tuple(xy) in wall_candidates(p)
 
 
+def distance(p: Place, xy: Tuple[int, int]) -> float:
+    """主城到這個地點最近一格（城牆格／關口）的直線距離（格）。"""
+    return min(((c[0] - xy[0]) ** 2 + (c[1] - xy[1]) ** 2) ** 0.5 for c in wall_candidates(p))
+
+
+def place_of(places: Sequence[Place], xy: Optional[Tuple[int, int]]) -> Optional[Place]:
+    """這一格是哪個城市／關口的（記錄、介面顯示用）；都不是就 None。"""
+    if xy is None:
+        return None
+    for p in places:
+        if belongs_to(p, xy):
+            return p
+    return None
+
+
 def nearest(places: Sequence[Place], xy: Tuple[int, int]) -> Optional[Place]:
     if not places:
         return None

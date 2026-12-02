@@ -11,7 +11,7 @@
 | [**WallAttackingAssistant_Chinese.zip**](https://github.com/bigshop127/wall-attacking-assistant-bot/releases/latest/download/WallAttackingAssistant_Chinese.zip) | 中文介面，免安裝 Python |
 | [**WallAttackingAssistant_English.zip**](https://github.com/bigshop127/wall-attacking-assistant-bot/releases/latest/download/WallAttackingAssistant_English.zip) | English interface, no Python needed |
 
-> ⚠️ **目前只在 BlueStacks 5（1280×720）上測試過。 / Only tested on BlueStacks 5 at 1280×720 so far.**
+> ⚠️ **目前只在 BlueStacks 5（1280×720、1600×900）上測試過。 / Only tested on BlueStacks 5 at 1280×720 and 1600×900 so far.**
 
 ---
 
@@ -20,7 +20,9 @@
 ### 這是什麼
 **Infinity Kingdom** 攻城戰用的小工具：自動反覆派隊伍去打城堡的**城牆**（第一階段）。
 
-- 自動找到**你的主城**，再找出城堡外圈 12 格裡**離主城最近的那一格**（被擋住就換下一近的），之後一直打這一格
+- 自動找到**你的主城**，再用內建的極北之地地圖算出**離主城最近的城堡**、打它外圈 12 格裡**離主城最近的那一格**（被擋住就換下一近的）
+- **🗺 地圖選目標（v1.2.0）**：也可以打開極北之地全圖，**自己點要打哪一座城市或哪一個關口**（城市 80、關口 76，兩個圖層、兩個分頁，可搜尋）
+- **自己聯盟的城會跳過**（面板上是「駐守／捐獻」），不會傻等
 - 畫面被移走也沒關係：每次出兵前都看上方座標，不對就用遊戲的「座標跳轉」跳回去
 - 只派你勾選的隊伍，而且**輪流派**（1→2→3→4→1…，損兵平均分攤）；隊伍**駐防中／待命中**就派，**行軍中**就跳過、輪到下一隊
 - 每一下都先看畫面確認：一定要是城堡面板（有「城牆耐久度／Wall Durability」）才會按 Attack，**不會誤打別人的主城**
@@ -32,8 +34,9 @@
 
 ### 需要什麼
 - Windows 10／11
-- **BlueStacks 5**，解析度 **1280×720**（設定 → 顯示）
+- **BlueStacks 5**，解析度 **1280×720**（1600×900 也測過；設定 → 顯示）
 - 遊戲語言：**繁體中文或英文**
+- 地圖選目標目前只有**極北之地（Frozen Realm）**這張地圖
 
 ### 第一次：在 BlueStacks 打開 ADB（只要做一次）
 1. 打開 BlueStacks，點右側工具列的**齒輪「設定」**。
@@ -46,22 +49,28 @@
 ### 安裝與啟動
 - **免安裝版（建議）**：下載 zip、整個解壓縮到一個資料夾，雙擊 `攻城牆輔助器.exe`。
   Windows 跳出「Windows 已保護您的電腦」時，按「其他資訊」→「仍要執行」（程式沒有數位簽章才會這樣）。
-  **exe 要跟 `templates` 資料夾放在一起**，設定與記錄也存在這個資料夾。
+  **exe 要跟 `templates`、`data` 兩個資料夾放在一起**，設定與記錄也存在這個資料夾。
 - **Python 版**：裝 Python 3.10 以上，在資料夾裡執行 `pip install -r requirements.txt`，再執行 `python app.py`。
 
 ### 怎麼用
 1. 在 BlueStacks 打開遊戲，停在**世界地圖**（城外）。不用先把畫面移到城堡。
 2. 打開輔助器，按 **「測試連線」**，應該會顯示「連上 127.0.0.1:5555（1280×720）」和目前鏡頭座標。
 3. **勾選要派的隊伍**（第 1～4 隊）。
-4. 按 **「▶ 開始」**。第一次它會：按左下主城鈕找主城座標 → 從主城往外一格一格看，找到最近的城牆格（這段約 10～60 秒）→ 開始打。
-5. 隨時要停：在任何程式裡按 **F8**，或按「■ 停止」。
+4. **選目標**（可以不選）：
+   - 不選＝**自動**：打離主城最近的城堡（自己聯盟的城會跳過，最多試最近的 3 座）。
+   - 按 **「🗺 選擇目標…」** 打開地圖：城市是圓點、關口是菱形，顏色看等級（綠 15、藍 16、紫 17、紅 18），★ 是你的主城。
+     上面可以分別關掉「城市」「關口」圖層；右邊「城市」「關口」兩個分頁可以搜尋（中文、英文名或座標）、看離主城幾格。
+     點一下選取（橘色圈）→ 按「確定」。要改回自動就按「清除」。
+5. 按 **「▶ 開始」**。它會：按左下主城鈕找主城座標 → 一格一格試目標的城牆格，近的先試（通常 10～30 秒）→ 開始打。
+6. 隨時要停：在任何程式裡按 **F8**，或按「■ 停止」。
 
 ### 設定說明
 | 項目 | 說明 |
 |---|---|
 | ADB 位址 | 預設 `127.0.0.1:5555`（BlueStacks「1」）。連不上會自動找開著 ADB 的那一台 |
 | 要派哪幾隊 | 只派勾選的，照編號輪流派。進攻視窗預選的不是輪到的那隊，它會自己點那隊的卡片 |
-| 每次開始都自動找… | 勾著：每次開始都重新找主城、確認目標格（主城搬家也找得到）。不勾：直接打下面填的目標格 |
+| 要打／選擇目標 | 地圖上選的城市或關口；沒選＝自動找離主城最近的城堡 |
+| 每次開始都重新找主城… | 勾著：每次開始都重新找主城、確認目標格（主城搬家也找得到）。不勾而且沒選目標：直接打下面填的目標格 |
 | 目標格座標 | 自動找到會填在這裡；也可以自己填（例如 `864,119`） |
 | 等下一輪時每幾秒看一次 | 第二階段／保護期時，每隔幾秒點一次目標格看新的一輪開始了沒（預設 20 秒） |
 | 打完幾輪就停 | 0＝一直打下去 |
@@ -72,6 +81,9 @@
 | 城堡面板：紅色 **Attack／攻擊**、城牆耐久度大於 0 | 按 Attack → 進攻視窗選隊伍 → 按 Attack／進攻 |
 | 城牆耐久度 **0**（連續看到兩次） | 第一階段結束，等下一輪 |
 | 黃色 **Declare war／宣戰**（保護期） | 等，有人宣戰後自動繼續 |
+| **駐守＋捐獻**兩顆黃鈕（自己聯盟的城） | 自動模式：換下一座城；選了這座城：停下來告訴你 |
+| 關口面板（「耐久度」＋守軍數量）有紅色攻擊 | 跟城牆一樣打；耐久度 0（連兩次）＝**關口已破**，停止 |
+| 關口面板沒有攻擊按鈕（「只有指定陣營的聯盟可攻打」） | 停下來、存截圖 |
 | 勾選的隊伍都在行軍 | 等隊伍回來 |
 | 別人或自己的主城面板、空地 | 只點面板外面關掉，不按任何按鈕 |
 | 看不懂的畫面 | 停下來，截圖存到 `debug\`，跳視窗告訴你 |
@@ -80,7 +92,9 @@
 - **「連不到模擬器」**：BlueStacks 沒開、或 ADB 沒打開（見上面「第一次」）。多開時確認位址對不對。
 - **「讀不到上方座標」**：遊戲要停在世界地圖上（不是城內、不是開著其他視窗）。
 - **一直「點目標格打不開城堡面板」**：可能目標格被別的東西擋住。清掉「目標格座標」、勾「自動找」再開始。
-- **解析度**：請用 1280×720。其他 16:9 解析度會自動縮放，但沒有測試過。
+- **解析度**：1280×720 和 1600×900 測過。其他 16:9 解析度會自動縮放，但沒有測試過。
+- **地圖上的區域名稱是中文**：底圖是中文版遊戲的區域地圖截圖，英文介面的名稱看右邊清單。
+- **關口**：關口能打的時候攻擊按鈕長怎樣還沒實際看過；認得出紅色攻擊才會按，認不出就停下來存截圖。
 - **其他模擬器**：理論上只要有 ADB 就能用，但沒有測試過。
 
 ### 免責聲明
@@ -93,7 +107,9 @@
 ### What it does
 A helper for **Infinity Kingdom** sieges: it keeps sending your teams to attack a castle's **wall** (stage 1).
 
-- Finds **your city**, then the outer wall tile (of the castle's 12 outer tiles) **nearest to your city** – if that one is blocked it uses the next nearest – and keeps attacking it
+- Finds **your city**, uses the built-in Frozen Realm map to work out the **castle nearest to you**, and attacks the outer wall tile (of its 12 outer tiles) **nearest to your city** – if that one is blocked it uses the next nearest
+- **🗺 Choose the target on a map (v1.2.0)**: or open the whole Frozen Realm map and **pick the city or checkpoint yourself** (80 cities, 76 checkpoints, separate layers and tabs, searchable)
+- **Your own alliance's castles are skipped** (their panel shows Garrison/Donate), so it doesn't wait there forever
 - If the camera moves, it notices from the map coordinates and jumps back with the game's coordinate search
 - Sends only the teams you tick, **in rotation** (1→2→3→4→1…, so troop losses are shared); **Garrisoning/Standby** teams are sent, a **Marching** team is skipped until it's back
 - It checks the screen before every tap: it only presses Attack on a castle panel (one showing **Wall Durability**), so it **never attacks another player's city**
@@ -105,8 +121,9 @@ It does not: declare war, refill troops (use the game's Refill), attack stage 2,
 
 ### Requirements
 - Windows 10/11
-- **BlueStacks 5** at **1280×720** (Settings → Display)
+- **BlueStacks 5** at **1280×720** (1600×900 tested too; Settings → Display)
 - Game language: **English or Traditional Chinese**
+- Map targeting currently covers the **Frozen Realm** map only
 
 ### First time: turn on ADB in BlueStacks (once)
 1. Open BlueStacks and click the **gear (Settings)** on the right toolbar.
@@ -119,22 +136,28 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
 ### Install and start
 - **No-install version (recommended)**: download the zip, extract it to a folder and double-click `WallAttackingAssistant.exe`.
   If Windows shows "Windows protected your PC", click "More info" → "Run anyway" (the app isn't code-signed).
-  **Keep the exe together with the `templates` folder**; settings and logs are saved in that folder too.
+  **Keep the exe together with the `templates` and `data` folders**; settings and logs are saved in that folder too.
 - **Python version**: install Python 3.10+, run `pip install -r requirements.txt` in the folder, then `python app.py`.
 
 ### How to use
 1. Open the game in BlueStacks and stay on the **world map** (outside your city). You don't need to move the camera to the castle.
 2. Open the app and click **Test connection**. It should say "Connected to 127.0.0.1:5555 (1280x720)" and the camera position.
 3. **Tick the teams** to use (Team 1–4).
-4. Click **▶ Start**. The first time it taps the city button to read your city's position, then checks tiles outward from your city until it finds the nearest wall tile (10–60 seconds), then starts attacking.
-5. To stop at any time press **F8** in any program, or click **■ Stop**.
+4. **Choose a target** (optional):
+   - Nothing chosen = **automatic**: the castle nearest your city (your alliance's castles are skipped; up to the 3 nearest are tried).
+   - Click **🗺 Choose target…** to open the map: cities are dots, checkpoints are diamonds, colour = level (green 15, blue 16, purple 17, red 18), ★ = your city.
+     Turn the "cities" and "checkpoints" layers on/off at the top; the "Cities" and "Checkpoints" tabs on the right are searchable (English/Chinese name or coordinates) and show the distance from your city.
+     Click one (orange ring) → **OK**. **Clear** switches back to automatic.
+5. Click **▶ Start**. It taps the city button to read your city's position, tries the target's wall tiles nearest-first (usually 10–30 seconds), then starts attacking.
+6. To stop at any time press **F8** in any program, or click **■ Stop**.
 
 ### Settings
 | Setting | Meaning |
 |---|---|
 | ADB address | Default `127.0.0.1:5555` (BlueStacks instance "1"). If it can't connect it looks for any emulator with ADB on |
 | Teams to use | Only ticked teams are sent, taking turns by number. If the attack window pre-selects a different team, it taps the card of the team whose turn it is |
-| Find the wall tile nearest… | Ticked: every start re-reads your city and re-checks the target (works after you relocate). Unticked: attacks the tile typed below |
+| Attack / Choose target | The city or checkpoint picked on the map; none = the castle nearest your city |
+| Re-locate your city… | Ticked: every start re-reads your city and re-checks the target (works after you relocate). Unticked and no target chosen: attacks the tile typed below |
 | Target tile X,Y | Filled in automatically; you can also type one (e.g. `864,119`) |
 | While waiting, check every (seconds) | During stage 2 / protection it taps the target every N seconds to see if a new round has started (default 20) |
 | Stop after N rounds | 0 = keep going |
@@ -145,6 +168,9 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
 | Castle panel with a red **Attack** and Wall Durability above 0 | Attack → pick the team in the attack window → Attack |
 | Wall Durability **0** (seen twice in a row) | Stage 1 is over, wait for the next round |
 | Yellow **Declare war** (protection barrier) | Wait; carry on after someone declares war |
+| Two yellow buttons **Garrison + Donate** (your alliance's castle) | Automatic: try the next castle. Chosen on the map: stop and tell you |
+| Checkpoint panel ("Durability" + garrison) with a red Attack | Attack like a wall; durability 0 (twice) = **checkpoint down**, stop |
+| Checkpoint panel without an attack button ("only alliances of the designated faction…") | Stop and save a screenshot |
 | All ticked teams marching | Wait for one to come back |
 | Another player's city, your own city, empty land | Close it by tapping outside; never presses its buttons |
 | Anything it doesn't recognise | Stops, saves a screenshot in `debug\` and tells you |
@@ -153,7 +179,9 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
 - **"Can't reach the emulator"**: BlueStacks isn't running or ADB is off (see "First time"). With several instances, check the address.
 - **"Can't read the map coordinates"**: leave the game on the world map (not inside your city, no other window open).
 - **"Tapping the target tile keeps failing…"**: the tile may be covered by something. Clear "Target tile", tick automatic finding and start again.
-- **Resolution**: use 1280×720. Other 16:9 resolutions are scaled automatically but untested.
+- **Resolution**: 1280×720 and 1600×900 are tested. Other 16:9 resolutions are scaled automatically but untested.
+- **Region names on the map are in Chinese**: the background is a screenshot of the Chinese client's region map; use the list on the right for English names.
+- **Checkpoints**: what the attack button looks like once a checkpoint can be attacked hasn't been seen yet, and the English checkpoint label is a guess. It only presses a red attack button it recognises; otherwise it stops with a screenshot.
 - **Other emulators**: anything with ADB should work in theory, but only BlueStacks 5 has been tested.
 
 ### Disclaimer
