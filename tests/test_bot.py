@@ -400,6 +400,24 @@ class MapTargets(unittest.TestCase):
         self.assertEqual(game.camera, (870, 120))
         self.assertEqual(game.forbidden, [])
 
+    def test_tile_tap_blocked_by_own_troop_retaps(self):
+        """點目標格剛好點到自己走過去的隊伍、面板沒開：再點一次就好，不要重新跳座標。"""
+        game = FakeGame(camera=(864, 119))
+        orig = game.tap
+        blocked = {"n": 0}
+
+        def tap(x, y):
+            if game.state == "map" and near((x, y), B.TILE_TAP) and blocked["n"] < 1:
+                blocked["n"] += 1
+                game.taps.append((x, y))
+                return
+            orig(x, y)
+        game.tap = tap
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        h.bot._next_idx = 0
+        self.assertEqual(h.bot.attack_once(), "sent")
+        self.assertEqual(game.jumps, [])
+
     def test_selected_place_only_probes_its_tiles(self):
         game = FakeGame(camera=(735, 260), home=(866, 118))
         game.extra = own_tiles()

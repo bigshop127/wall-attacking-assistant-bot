@@ -41,7 +41,9 @@ CLOSE_LEFT_PANEL = (1000, 300)   # 面板在左邊時點這裡關（面板外面
 CLOSE_RIGHT_PANEL = (250, 450)   # 面板在右邊／中間時點這裡關
 CLOSE_DIALOG = (1000, 400)       # 進攻視窗外面
 KEY_MOVE_END, KEY_DEL = 123, 67
-PROBE_WAIT = 3.5                 # 找目標時點一格後最多等面板幾秒
+PROBE_WAIT = 3.5
+TILE_TAP_TRIES = 3          # 出兵時點目標格沒開面板：最多點幾次
+TILE_TAP_WAIT = 1.5          # 前幾次每次等多久                 # 找目標時點一格後最多等面板幾秒
 
 
 class StopBot(Exception):
@@ -402,8 +404,6 @@ class Bot:
         if coords != tuple(self.s.target) or self._force_jump:
             self.jump(self.s.target)
             self._force_jump = False
-        self.tap(TILE_TAP)
-        self.sleep(0.3)                 # 面板彈出動畫
         seen: Dict[str, V.CastlePanel] = {}
 
         def check(im: np.ndarray):
@@ -414,7 +414,15 @@ class Bot:
                     return p
             return None
 
-        panel, img = self.wait_for(check, PROBE_WAIT)
+        # 主城離目標很近時，自己的隊伍會走在這一格上，點到隊伍面板就不會開（12/03 赫爾斯科，主城差 2 格）。
+        # 沒開就隔一下再點同一格，比等滿 3.5 秒再重新跳座標（約 10 秒）快很多。
+        for attempt in range(TILE_TAP_TRIES):
+            self.tap(TILE_TAP)
+            self.sleep(0.3)             # 面板彈出動畫
+            last = attempt == TILE_TAP_TRIES - 1
+            panel, img = self.wait_for(check, PROBE_WAIT if last else TILE_TAP_WAIT)
+            if panel or seen.get("p") is not None or V.find_any_panel(img) is not None:
+                break
         return (panel or seen.get("p")), img  # type: ignore[return-value]
 
     def idle_teams(self, img: np.ndarray) -> Tuple[List[int], bool]:
