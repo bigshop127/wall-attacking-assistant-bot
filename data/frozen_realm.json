@@ -2,11 +2,12 @@
  "realm": "Frozen Realm",
  "game": "Infinity Kingdom",
  "recorded": "2026-12-01",
- "source": "Region map (Frozen Realm): tapped every city/checkpoint icon, read the X/Y box. Matches the game's Battle Details count: City 80, Checkpoint 76.",
+ "source": "Region map (Frozen Realm): tapped every city/checkpoint icon, read the X/Y box. Matches the game's Battle Details count: City 80, Checkpoint 76. Chinese names (name_zh) read from the zh-TW client on 2026-12-02; every coordinate re-checked and identical.",
  "coords_note": "x/y = what the game shows when the icon is tapped on the region map (the 'anchor'). Checked on the world map 2026-12-01: the anchor is always the castle's left column (x = min X); vertically it is the bottom row or the one above it. Svol (861,120): X 861-864, Y 118-121. Draupnir (967,140): X 967-970, Y 137-140. So a city's 4x4 lies inside X x..x+3, Y y-3..y+1. Inner 2x2 is the garrison (stage 2), not wall.",
  "places": [
   {
    "name": "Vili",
+   "name_zh": "威利",
    "type": "city",
    "level": 15,
    "x": 131,
@@ -14,6 +15,7 @@
   },
   {
    "name": "Andvari",
+   "name_zh": "安德瓦利",
    "type": "city",
    "level": 15,
    "x": 1037,
@@ -21,6 +23,7 @@
   },
   {
    "name": "Mt. Geras",
+   "name_zh": "革刺斯山",
    "type": "checkpoint",
    "level": 16,
    "x": 386,
@@ -28,6 +31,7 @@
   },
   {
    "name": "Loni",
+   "name_zh": "羅尼",
    "type": "city",
    "level": 15,
    "x": 335,
@@ -35,6 +39,7 @@
   },
   {
    "name": "Horgr",
+   "name_zh": "霍格",
    "type": "city",
    "level": 15,
    "x": 747,
@@ -42,6 +47,7 @@
   },
   {
    "name": "Gandr",
+   "name_zh": "崗德",
    "type": "city",
    "level": 15,
    "x": 531,
@@ -49,6 +55,7 @@
   },
   {
    "name": "Neti Gate",
+   "name_zh": "涅蒂門",
    "type": "checkpoint",
    "level": 16,
    "x": 809,
@@ -56,6 +63,7 @@
   },
   {
    "name": "Galdr",
+   "name_zh": "加爾德",
    "type": "city",
    "level": 15,
    "x": 438,
@@ -63,6 +71,7 @@
   },
   {
    "name": "Seithr",
+   "name_zh": "瑟茲",
    "type": "city",
    "level": 15,
    "x": 645,
@@ -70,6 +79,7 @@
   },
   {
    "name": "Durinn",
+   "name_zh": "杜林",
    "type": "city",
    "level": 15,
    "x": 249,
@@ -77,6 +87,7 @@
   },
   {
    "name": "Eikinsc",
+   "name_zh": "艾金斯",
    "type": "city",
    "level": 15,
    "x": 138,
@@ -84,6 +95,7 @@
   },
   {
    "name": "Svol",
+   "name_zh": "斯維爾",
    "type": "city",
    "level": 15,
    "x": 861,
@@ -91,6 +103,7 @@
   },
   {
    "name": "Horme Mine",
+   "name_zh": "霍爾墨礦",
    "type": "checkpoint",
    "level": 16,
    "x": 389,
@@ -98,6 +111,7 @@
   },
   {
    "name": "Mt. Adab",
+   "name_zh": "阿達卜山",
    "type": "checkpoint",
    "level": 16,
    "x": 773,
@@ -105,6 +119,7 @@
   },
   {
    "name": "Draupnir",
+   "name_zh": "德羅普尼",
    "type": "city",
    "level": 15,
    "x": 967,
@@ -112,6 +127,7 @@
   },
   {
    "name": "Eldhrimnir",
+   "name_zh": "艾瑞尼爾",
    "type": "city",
    "level": 15,
    "x": 1090,
@@ -119,6 +135,7 @@
   },
   {
    "name": "Dvarinn",
+   "name_zh": "德瓦林",
    "type": "city",
    "level": 16,
    "x": 347,
@@ -126,6 +143,7 @@
   },
   {
    "name": "Alfr",
+   "name_zh": "阿爾布",
    "type": "city",
    "level": 15,
    "x": 575,
@@ -133,6 +151,7 @@
   },
   {
    "name": "Jarnglofi",
+   "name_zh": "雅恩洛夫",
    "type": "city",
    "level": 16,
    "x": 829,
@@ -140,6 +159,7 @@
   },
   {
    "name": "Vindarfr",
+   "name_zh": "溫達爾福",
    "type": "city",
    "level": 16,
    "x": 480,
@@ -147,6 +167,7 @@
   },
   {
    "name": "Unug Peak",
+   "name_zh": "烏魯克峰",
    "type": "checkpoint",
    "level": 16,
    "x": 414,
@@ -154,6 +175,7 @@
   },
   {
    "name": "Bil",
+   "name_zh": "畢爾",
    "type": "city",
    "level": 16,
    "x": 687,
@@ -161,6 +183,7 @@
   },
   {
    "name": "Litr",
+   "name_zh": "利特",
    "type": "city",
    "level": 16,
    "x": 246,
@@ -168,6 +191,7 @@
   },
   {
    "name": "Mt. Lagash",
+   "name_zh": "拉格什山",
    "type": "checkpoint",
    "level": 16,
    "x": 757,
@@ -175,6 +199,7 @@
   },
   {
    "name": "Sviurr",
+   "name_zh": "斯威烏爾",
    "type": "city",
    "level": 15,
    "x": 130,
@@ -182,6 +207,7 @@
   },
   {
    "name": "Helskor",
+   "name_zh": "赫爾斯科",
    "type": "city",
    "level": 15,
    "x": 1055,
@@ -189,6 +215,7 @@
   },
   {
    "name": "Mt. Athos",
+   "name_zh": "阿索斯山",
    "type": "checkpoint",
    "level": 17,
    "x": 606,
@@ -196,6 +223,7 @@
   },
   {
    "name": "Mt. Bitter Juncea",
+   "name_zh": "苦芥山",
    "type": "checkpoint",
    "level": 17,
    "x": 404,
@@ -203,6 +231,7 @@
   },
   {
    "name": "Camelopardalis Pass",
+   "name_zh": "鹿豹山口",
    "type": "checkpoint",
    "level": 17,
    "x": 709,
@@ -210,6 +239,7 @@
   },
   {
    "name": "Megingjord",
+   "name_zh": "梅津奧德",
    "type": "city",
    "level": 16,
    "x": 929,
@@ -217,6 +247,7 @@
   },
   {
    "name": "Ishtar Mine",
+   "name_zh": "伊斯塔礦",
    "type": "checkpoint",
    "level": 17,
    "x": 469,
@@ -224,6 +255,7 @@
   },
   {
    "name": "Ephialtes Gate",
+   "name_zh": "埃菲特烈門",
    "type": "checkpoint",
    "level": 17,
    "x": 658,
@@ -231,6 +263,7 @@
   },
   {
    "name": "Kesh Peak",
+   "name_zh": "科什峰",
    "type": "checkpoint",
    "level": 17,
    "x": 830,
@@ -238,6 +271,7 @@
   },
   {
    "name": "Mt. Ningal",
+   "name_zh": "寧嘉勒山",
    "type": "checkpoint",
    "level": 16,
    "x": 230,
@@ -245,6 +279,7 @@
   },
   {
    "name": "Nammu Mine",
+   "name_zh": "納木礦",
    "type": "checkpoint",
    "level": 17,
    "x": 311,
@@ -252,6 +287,7 @@
   },
   {
    "name": "Mt. Enki",
+   "name_zh": "恩基山",
    "type": "checkpoint",
    "level": 17,
    "x": 774,
@@ -259,6 +295,7 @@
   },
   {
    "name": "Ioce Pass",
+   "name_zh": "伊俄刻山口",
    "type": "checkpoint",
    "level": 16,
    "x": 103,
@@ -266,6 +303,7 @@
   },
   {
    "name": "Ninurta Pass",
+   "name_zh": "尼努爾塔山口",
    "type": "checkpoint",
    "level": 17,
    "x": 355,
@@ -273,6 +311,7 @@
   },
   {
    "name": "Sterna Cliff",
+   "name_zh": "燕鷗岩",
    "type": "checkpoint",
    "level": 16,
    "x": 1078,
@@ -280,6 +319,7 @@
   },
   {
    "name": "Apodis Cliff",
+   "name_zh": "天燕岩",
    "type": "checkpoint",
    "level": 17,
    "x": 507,
@@ -287,6 +327,7 @@
   },
   {
    "name": "Nanna Mine",
+   "name_zh": "南納礦",
    "type": "checkpoint",
    "level": 16,
    "x": 187,
@@ -294,6 +335,7 @@
   },
   {
    "name": "Death Peak",
+   "name_zh": "高眠峰",
    "type": "checkpoint",
    "level": 17,
    "x": 547,
@@ -301,6 +343,7 @@
   },
   {
    "name": "Utu Gate",
+   "name_zh": "烏途門",
    "type": "checkpoint",
    "level": 17,
    "x": 872,
@@ -308,6 +351,7 @@
   },
   {
    "name": "Alauda Gate",
+   "name_zh": "雲雀門",
    "type": "checkpoint",
    "level": 16,
    "x": 1003,
@@ -315,6 +359,7 @@
   },
   {
    "name": "Skadi",
+   "name_zh": "斯卡迪",
    "type": "city",
    "level": 17,
    "x": 652,
@@ -322,6 +367,7 @@
   },
   {
    "name": "Beli",
+   "name_zh": "畢力",
    "type": "city",
    "level": 16,
    "x": 441,
@@ -329,6 +375,7 @@
   },
   {
    "name": "Hyndla",
+   "name_zh": "海恩德拉",
    "type": "city",
    "level": 16,
    "x": 794,
@@ -336,6 +383,7 @@
   },
   {
    "name": "Gyrfalcon Trail",
+   "name_zh": "矛隼關",
    "type": "checkpoint",
    "level": 16,
    "x": 932,
@@ -343,6 +391,7 @@
   },
   {
    "name": "Gymir",
+   "name_zh": "蓋密爾",
    "type": "city",
    "level": 16,
    "x": 333,
@@ -350,6 +399,7 @@
   },
   {
    "name": "Eanna Gate",
+   "name_zh": "埃安納門",
    "type": "checkpoint",
    "level": 17,
    "x": 280,
@@ -357,6 +407,7 @@
   },
   {
    "name": "Gram Gate",
+   "name_zh": "格拉默門",
    "type": "checkpoint",
    "level": 18,
    "x": 602,
@@ -364,6 +415,7 @@
   },
   {
    "name": "Askr",
+   "name_zh": "阿斯克",
    "type": "city",
    "level": 15,
    "x": 98,
@@ -371,6 +423,7 @@
   },
   {
    "name": "Embla",
+   "name_zh": "恩布拉",
    "type": "city",
    "level": 16,
    "x": 217,
@@ -378,6 +431,7 @@
   },
   {
    "name": "Danisleif",
+   "name_zh": "達尼斯夫",
    "type": "city",
    "level": 15,
    "x": 1087,
@@ -385,6 +439,7 @@
   },
   {
    "name": "Vidi",
+   "name_zh": "維迪",
    "type": "city",
    "level": 17,
    "x": 556,
@@ -392,6 +447,7 @@
   },
   {
    "name": "Mt. Encs",
+   "name_zh": "恩琪山",
    "type": "checkpoint",
    "level": 17,
    "x": 885,
@@ -399,6 +455,7 @@
   },
   {
    "name": "Winter Lake Pass",
+   "name_zh": "冬湖山口",
    "type": "checkpoint",
    "level": 17,
    "x": 288,
@@ -406,6 +463,7 @@
   },
   {
    "name": "Gram",
+   "name_zh": "格拉默",
    "type": "city",
    "level": 16,
    "x": 949,
@@ -413,6 +471,7 @@
   },
   {
    "name": "Fenja",
+   "name_zh": "芬妮雅",
    "type": "city",
    "level": 16,
    "x": 830,
@@ -420,6 +479,7 @@
   },
   {
    "name": "Hnoss",
+   "name_zh": "福諾斯",
    "type": "city",
    "level": 17,
    "x": 717,
@@ -427,6 +487,7 @@
   },
   {
    "name": "Cephei Pass",
+   "name_zh": "仙王山口",
    "type": "checkpoint",
    "level": 18,
    "x": 592,
@@ -434,6 +495,7 @@
   },
   {
    "name": "Sippar Mine",
+   "name_zh": "西帕爾礦",
    "type": "checkpoint",
    "level": 17,
    "x": 891,
@@ -441,6 +503,7 @@
   },
   {
    "name": "Narvi",
+   "name_zh": "納威爾",
    "type": "city",
    "level": 17,
    "x": 436,
@@ -448,6 +511,7 @@
   },
   {
    "name": "Aphoom Trail",
+   "name_zh": "亞佛姆關",
    "type": "checkpoint",
    "level": 18,
    "x": 663,
@@ -455,6 +519,7 @@
   },
   {
    "name": "Nacha Gate",
+   "name_zh": "納克婭門",
    "type": "checkpoint",
    "level": 18,
    "x": 548,
@@ -462,6 +527,7 @@
   },
   {
    "name": "Eridu Gate",
+   "name_zh": "埃里都門",
    "type": "checkpoint",
    "level": 17,
    "x": 889,
@@ -469,6 +535,7 @@
   },
   {
    "name": "Thrudge",
+   "name_zh": "斯路德格",
    "type": "city",
    "level": 17,
    "x": 359,
@@ -476,6 +543,7 @@
   },
   {
    "name": "Kraki",
+   "name_zh": "克拉金",
    "type": "city",
    "level": 15,
    "x": 259,
@@ -483,6 +551,7 @@
   },
   {
    "name": "Sigel",
+   "name_zh": "西格爾",
    "type": "city",
    "level": 17,
    "x": 779,
@@ -490,6 +559,7 @@
   },
   {
    "name": "Mt. Cyaegha",
+   "name_zh": "賽伊格亞山",
    "type": "checkpoint",
    "level": 18,
    "x": 480,
@@ -497,6 +567,7 @@
   },
   {
    "name": "Hrotti",
+   "name_zh": "哈爾迪",
    "type": "city",
    "level": 15,
    "x": 1096,
@@ -504,6 +575,7 @@
   },
   {
    "name": "Svipdagr",
+   "name_zh": "斯布達",
    "type": "city",
    "level": 15,
    "x": 174,
@@ -511,6 +583,7 @@
   },
   {
    "name": "Mt. Yuki",
+   "name_zh": "雪女山",
    "type": "checkpoint",
    "level": 17,
    "x": 303,
@@ -518,6 +591,7 @@
   },
   {
    "name": "Menoetes",
+   "name_zh": "墨利諾厄城",
    "type": "city",
    "level": 17,
    "x": 660,
@@ -525,6 +599,7 @@
   },
   {
    "name": "Mt. Cthugha",
+   "name_zh": "克圖格亞山",
    "type": "checkpoint",
    "level": 18,
    "x": 708,
@@ -532,6 +607,7 @@
   },
   {
    "name": "Victor Cliff",
+   "name_zh": "維克多岩",
    "type": "checkpoint",
    "level": 18,
    "x": 845,
@@ -539,6 +615,7 @@
   },
   {
    "name": "Tyrfing",
+   "name_zh": "迪爾鋒",
    "type": "city",
    "level": 15,
    "x": 932,
@@ -546,6 +623,7 @@
   },
   {
    "name": "Ottar",
+   "name_zh": "奧塔爾",
    "type": "city",
    "level": 15,
    "x": 73,
@@ -553,6 +631,7 @@
   },
   {
    "name": "Mt. Telchar",
+   "name_zh": "塔爾查山",
    "type": "checkpoint",
    "level": 18,
    "x": 751,
@@ -560,6 +639,7 @@
   },
   {
    "name": "Pallas",
+   "name_zh": "帕拉斯城",
    "type": "city",
    "level": 17,
    "x": 506,
@@ -567,6 +647,7 @@
   },
   {
    "name": "Ymir",
+   "name_zh": "伊米爾城",
    "type": "city",
    "level": 18,
    "x": 581,
@@ -574,6 +655,7 @@
   },
   {
    "name": "Caerus Pass",
+   "name_zh": "卡俄茹斯山口",
    "type": "checkpoint",
    "level": 18,
    "x": 356,
@@ -581,6 +663,7 @@
   },
   {
    "name": "Nibru Mine",
+   "name_zh": "尼普爾礦",
    "type": "checkpoint",
    "level": 17,
    "x": 882,
@@ -588,6 +671,7 @@
   },
   {
    "name": "Mt. Perekop",
+   "name_zh": "皮里柯普山",
    "type": "checkpoint",
    "level": 18,
    "x": 417,
@@ -595,6 +679,7 @@
   },
   {
    "name": "Larsa Peak",
+   "name_zh": "拉爾薩峰",
    "type": "checkpoint",
    "level": 17,
    "x": 311,
@@ -602,6 +687,7 @@
   },
   {
    "name": "Hofuth",
+   "name_zh": "霍夫茲",
    "type": "city",
    "level": 15,
    "x": 1031,
@@ -609,6 +695,7 @@
   },
   {
    "name": "Mimir",
+   "name_zh": "密米爾",
    "type": "city",
    "level": 16,
    "x": 825,
@@ -616,6 +703,7 @@
   },
   {
    "name": "Idi",
+   "name_zh": "伊蒂",
    "type": "city",
    "level": 17,
    "x": 748,
@@ -623,6 +711,7 @@
   },
   {
    "name": "Dumuzi Mine",
+   "name_zh": "杜木茲礦",
    "type": "checkpoint",
    "level": 17,
    "x": 298,
@@ -630,6 +719,7 @@
   },
   {
    "name": "Kassogtha Cliff",
+   "name_zh": "卡索格薩岩",
    "type": "checkpoint",
    "level": 18,
    "x": 697,
@@ -637,6 +727,7 @@
   },
   {
    "name": "Iod Cliff",
+   "name_zh": "伊歐德岩",
    "type": "checkpoint",
    "level": 18,
    "x": 473,
@@ -644,6 +735,7 @@
   },
   {
    "name": "Gunther",
+   "name_zh": "古特爾",
    "type": "city",
    "level": 16,
    "x": 228,
@@ -651,6 +743,7 @@
   },
   {
    "name": "Kvasir",
+   "name_zh": "克瓦希爾",
    "type": "city",
    "level": 17,
    "x": 346,
@@ -658,6 +751,7 @@
   },
   {
    "name": "Anchiale",
+   "name_zh": "安科亞勒城",
    "type": "city",
    "level": 17,
    "x": 582,
@@ -665,6 +759,7 @@
   },
   {
    "name": "Baugi",
+   "name_zh": "巴烏吉",
    "type": "city",
    "level": 17,
    "x": 435,
@@ -672,6 +767,7 @@
   },
   {
    "name": "Mt. Qing'nv",
+   "name_zh": "青女山",
    "type": "checkpoint",
    "level": 17,
    "x": 882,
@@ -679,6 +775,7 @@
   },
   {
    "name": "Umr Pass",
+   "name_zh": "烏姆爾山口",
    "type": "checkpoint",
    "level": 18,
    "x": 520,
@@ -686,6 +783,7 @@
   },
   {
    "name": "Atri",
+   "name_zh": "阿特利",
    "type": "city",
    "level": 15,
    "x": 113,
@@ -693,6 +791,7 @@
   },
   {
    "name": "Fony Trail",
+   "name_zh": "福尼關",
    "type": "checkpoint",
    "level": 17,
    "x": 291,
@@ -700,6 +799,7 @@
   },
   {
    "name": "Lion Gate",
+   "name_zh": "獅子門",
    "type": "checkpoint",
    "level": 18,
    "x": 626,
@@ -707,6 +807,7 @@
   },
   {
    "name": "Ridill",
+   "name_zh": "利吉爾",
    "type": "city",
    "level": 15,
    "x": 1064,
@@ -714,6 +815,7 @@
   },
   {
    "name": "Misteltein",
+   "name_zh": "米斯特汀",
    "type": "city",
    "level": 16,
    "x": 971,
@@ -721,6 +823,7 @@
   },
   {
    "name": "Kigal Peak",
+   "name_zh": "基伽勒峰",
    "type": "checkpoint",
    "level": 16,
    "x": 167,
@@ -728,6 +831,7 @@
   },
   {
    "name": "Zagra Pass",
+   "name_zh": "扎格拉山口",
    "type": "checkpoint",
    "level": 18,
    "x": 559,
@@ -735,6 +839,7 @@
   },
   {
    "name": "Kur Pass",
+   "name_zh": "庫爾山口",
    "type": "checkpoint",
    "level": 16,
    "x": 219,
@@ -742,6 +847,7 @@
   },
   {
    "name": "Chione Peak",
+   "name_zh": "卡俄涅峰",
    "type": "checkpoint",
    "level": 17,
    "x": 875,
@@ -749,6 +855,7 @@
   },
   {
    "name": "Pegasi Peak",
+   "name_zh": "飛馬峰",
    "type": "checkpoint",
    "level": 16,
    "x": 118,
@@ -756,6 +863,7 @@
   },
   {
    "name": "Girsu Peak",
+   "name_zh": "吉爾蘇峰",
    "type": "checkpoint",
    "level": 17,
    "x": 300,
@@ -763,6 +871,7 @@
   },
   {
    "name": "Imr",
+   "name_zh": "伊姆",
    "type": "city",
    "level": 17,
    "x": 615,
@@ -770,6 +879,7 @@
   },
   {
    "name": "Suttung",
+   "name_zh": "蘇圖恩",
    "type": "city",
    "level": 16,
    "x": 351,
@@ -777,6 +887,7 @@
   },
   {
    "name": "Gangr",
+   "name_zh": "鋼古",
    "type": "city",
    "level": 16,
    "x": 815,
@@ -784,6 +895,7 @@
   },
   {
    "name": "Thror",
+   "name_zh": "斯諾爾",
    "type": "city",
    "level": 17,
    "x": 532,
@@ -791,6 +903,7 @@
   },
   {
    "name": "Pegasus Trail",
+   "name_zh": "天馬關",
    "type": "checkpoint",
    "level": 16,
    "x": 1044,
@@ -798,6 +911,7 @@
   },
   {
    "name": "Triple-river Gate",
+   "name_zh": "三江門",
    "type": "checkpoint",
    "level": 16,
    "x": 967,
@@ -805,6 +919,7 @@
   },
   {
    "name": "Thiazi",
+   "name_zh": "夏基",
    "type": "city",
    "level": 17,
    "x": 710,
@@ -812,6 +927,7 @@
   },
   {
    "name": "Kagera Pass",
+   "name_zh": "卡蓋拉山口",
    "type": "checkpoint",
    "level": 16,
    "x": 906,
@@ -819,6 +935,7 @@
   },
   {
    "name": "Veigr",
+   "name_zh": "威格爾",
    "type": "city",
    "level": 16,
    "x": 208,
@@ -826,6 +943,7 @@
   },
   {
    "name": "Shipka Peak",
+   "name_zh": "希普卡峰",
    "type": "checkpoint",
    "level": 18,
    "x": 584,
@@ -833,6 +951,7 @@
   },
   {
    "name": "Iari",
+   "name_zh": "依安里",
    "type": "city",
    "level": 15,
    "x": 111,
@@ -840,6 +959,7 @@
   },
   {
    "name": "Ninlil Pass",
+   "name_zh": "寧力勒山口",
    "type": "checkpoint",
    "level": 17,
    "x": 304,
@@ -847,6 +967,7 @@
   },
   {
    "name": "Gunnlod",
+   "name_zh": "鋼羅德",
    "type": "city",
    "level": 16,
    "x": 453,
@@ -854,6 +975,7 @@
   },
   {
    "name": "Atrop Trail",
+   "name_zh": "阿特羅博關",
    "type": "checkpoint",
    "level": 17,
    "x": 840,
@@ -861,6 +983,7 @@
   },
   {
    "name": "Aquilae Cliff",
+   "name_zh": "天鷹岩",
    "type": "checkpoint",
    "level": 17,
    "x": 610,
@@ -868,6 +991,7 @@
   },
   {
    "name": "Alce Mine",
+   "name_zh": "阿爾刻礦",
    "type": "checkpoint",
    "level": 17,
    "x": 662,
@@ -875,6 +999,7 @@
   },
   {
    "name": "Clotho Trail",
+   "name_zh": "克洛托關",
    "type": "checkpoint",
    "level": 17,
    "x": 759,
@@ -882,6 +1007,7 @@
   },
   {
    "name": "Audhumla",
+   "name_zh": "歐德姆拉",
    "type": "city",
    "level": 15,
    "x": 1065,
@@ -889,6 +1015,7 @@
   },
   {
    "name": "Lachesis Trail",
+   "name_zh": "拉刻西斯關",
    "type": "checkpoint",
    "level": 17,
    "x": 803,
@@ -896,6 +1023,7 @@
   },
   {
    "name": "Skoll",
+   "name_zh": "斯刻爾",
    "type": "city",
    "level": 16,
    "x": 963,
@@ -903,6 +1031,7 @@
   },
   {
    "name": "Enlil Gate",
+   "name_zh": "恩利爾門",
    "type": "checkpoint",
    "level": 17,
    "x": 704,
@@ -910,6 +1039,7 @@
   },
   {
    "name": "Hydrae Trail",
+   "name_zh": "長蛇關",
    "type": "checkpoint",
    "level": 17,
    "x": 352,
@@ -917,6 +1047,7 @@
   },
   {
    "name": "Eridani Cliff",
+   "name_zh": "波江岩",
    "type": "checkpoint",
    "level": 17,
    "x": 545,
@@ -924,6 +1055,7 @@
   },
   {
    "name": "Mt. Agon",
+   "name_zh": "阿貢山",
    "type": "checkpoint",
    "level": 17,
    "x": 427,
@@ -931,6 +1063,7 @@
   },
   {
    "name": "Angelia Trail",
+   "name_zh": "安格利亞關",
    "type": "checkpoint",
    "level": 17,
    "x": 495,
@@ -938,6 +1071,7 @@
   },
   {
    "name": "Haruk Cliff",
+   "name_zh": "亨利岩",
    "type": "checkpoint",
    "level": 16,
    "x": 772,
@@ -945,6 +1079,7 @@
   },
   {
    "name": "Gandalfr",
+   "name_zh": "甘達魯夫",
    "type": "city",
    "level": 15,
    "x": 587,
@@ -952,6 +1087,7 @@
   },
   {
    "name": "Fraegr",
+   "name_zh": "弗雷格",
    "type": "city",
    "level": 16,
    "x": 710,
@@ -959,6 +1095,7 @@
   },
   {
    "name": "Garm",
+   "name_zh": "加姆",
    "type": "city",
    "level": 16,
    "x": 878,
@@ -966,6 +1103,7 @@
   },
   {
    "name": "Yule",
+   "name_zh": "約爾",
    "type": "city",
    "level": 16,
    "x": 334,
@@ -973,6 +1111,7 @@
   },
   {
    "name": "Dolgr",
+   "name_zh": "多爾戈",
    "type": "city",
    "level": 15,
    "x": 150,
@@ -980,6 +1119,7 @@
   },
   {
    "name": "Ruxx Gate",
+   "name_zh": "羅斯門",
    "type": "checkpoint",
    "level": 16,
    "x": 396,
@@ -987,6 +1127,7 @@
   },
   {
    "name": "Anarr",
+   "name_zh": "阿納爾",
    "type": "city",
    "level": 16,
    "x": 460,
@@ -994,6 +1135,7 @@
   },
   {
    "name": "Hugin",
+   "name_zh": "福金",
    "type": "city",
    "level": 15,
    "x": 1026,
@@ -1001,6 +1143,7 @@
   },
   {
    "name": "Gaud Peak",
+   "name_zh": "高登峰",
    "type": "checkpoint",
    "level": 16,
    "x": 813,
@@ -1008,6 +1151,7 @@
   },
   {
    "name": "Vedfolnir",
+   "name_zh": "韋德尼爾",
    "type": "city",
    "level": 15,
    "x": 1101,
@@ -1015,6 +1159,7 @@
   },
   {
    "name": "Lutz Pass",
+   "name_zh": "盧茲山口",
    "type": "checkpoint",
    "level": 16,
    "x": 388,
@@ -1022,6 +1167,7 @@
   },
   {
    "name": "Aurvangr",
+   "name_zh": "阿爾凡格",
    "type": "city",
    "level": 15,
    "x": 243,
@@ -1029,6 +1175,7 @@
   },
   {
    "name": "Yngvi",
+   "name_zh": "英格威",
    "type": "city",
    "level": 15,
    "x": 100,
@@ -1036,6 +1183,7 @@
   },
   {
    "name": "Ulfhedinn",
+   "name_zh": "奧菲汀",
    "type": "city",
    "level": 15,
    "x": 329,
@@ -1043,6 +1191,7 @@
   },
   {
    "name": "Freki",
+   "name_zh": "弗雷齊",
    "type": "city",
    "level": 15,
    "x": 887,
@@ -1050,6 +1199,7 @@
   },
   {
    "name": "Ann",
+   "name_zh": "安努",
    "type": "city",
    "level": 15,
    "x": 769,
@@ -1057,6 +1207,7 @@
   },
   {
    "name": "Reginn",
+   "name_zh": "雷金",
    "type": "city",
    "level": 15,
    "x": 671,
@@ -1064,6 +1215,7 @@
   },
   {
    "name": "Vitr",
+   "name_zh": "威特",
    "type": "city",
    "level": 15,
    "x": 441,
@@ -1071,6 +1223,7 @@
   },
   {
    "name": "Hanarr",
+   "name_zh": "哈納爾",
    "type": "city",
    "level": 15,
    "x": 558,
@@ -1078,6 +1231,7 @@
   },
   {
    "name": "Managarm",
+   "name_zh": "馬納加姆",
    "type": "city",
    "level": 15,
    "x": 977,
@@ -1085,6 +1239,7 @@
   },
   {
    "name": "Wellington Cliff",
+   "name_zh": "威靈頓岩",
    "type": "checkpoint",
    "level": 16,
    "x": 383,
@@ -1092,6 +1247,7 @@
   },
   {
    "name": "Kutu Cliff",
+   "name_zh": "庫圖岩",
    "type": "checkpoint",
    "level": 16,
    "x": 826,
@@ -1101,5 +1257,6 @@
  "counts": {
   "city": 80,
   "checkpoint": 76
- }
+ },
+ "realm_zh": "極北之地"
 }
