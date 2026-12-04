@@ -27,6 +27,14 @@ def load(name: str) -> np.ndarray:
     return _cache[name].copy()
 
 
+def no_beams(img: np.ndarray) -> np.ndarray:
+    """把第二階段的光柱塗掉（map_idle 是 12/01 第二階段截的，當「還在打第一階段」的地圖用）。"""
+    img = img.copy()
+    for x, top, bot in V.siege_beams(img):
+        img[max(0, top - 10):bot + 10, x - 9:x + 10] = (70, 90, 70)
+    return img
+
+
 _digits = {d: np.asarray(Image.open(os.path.join(ROOT, "templates", "top_digits", f"{d}.png")).convert("L")) > 127
            for d in "0123456789"}
 
@@ -77,7 +85,8 @@ class FakeGame:
     # -- 畫面 --
     def screenshot(self):
         if self.state == "map":
-            return render_coords(load("map_idle"), self.camera)
+            base = load("map_idle") if self.phase == "wall_down" else no_beams(load("map_idle"))
+            return render_coords(base, self.camera)
         if self.state == "input":
             return load("input_box")
         if self.state == "panel":
@@ -458,6 +467,16 @@ class MapTargets(unittest.TestCase):
         h.bot.find_target = lambda home: called.append("find") or (864, 119)
         h.bot.prepare()
         self.assertEqual(called, ["home", "find"])
+
+    def test_beams_stop_attacks_without_opening_panel(self):
+        """城堡裡冒出光柱（12/04 使用者指定）：一看到就停手等下一輪，不再點面板、不再出兵。"""
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        game.phase = "wall_down"
+        self.assertEqual(h.bot.attack_once(), "wall_down")
+        self.assertEqual(game.sent, [])
+        self.assertNotIn(B.TILE_TAP, game.taps)
+        self.assertTrue(any("光柱" in m or "beams" in m for m in h.logs))
 
     def test_known_walls_are_tried_first_and_only(self):
         h = self.harness(FakeGame(), B.Settings(walls={"861,120": sorted(OUTER)}), [SVOL])

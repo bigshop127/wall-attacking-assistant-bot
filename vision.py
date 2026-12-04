@@ -560,6 +560,59 @@ def find_attack_dialog(img: np.ndarray) -> Optional[AttackDialog]:
 
 # ------------------------------------------------------------------ 左側隊伍狀態
 # 四支隊伍的狀態格（頭像右邊那塊：圖示＋「Mar…／Gar…／Standby」）。每列 52 px。
+# ------------------------------------------------------------------ 城牆破了：城堡裡冒出光柱
+# 12/04 使用者指定：城牆被攻破後城堡中間會冒出四道光柱（顏色不一定，橘、紅、綠都有），一出現就停手。
+# 光柱＝很窄（約 4 px）的白色亮芯＋兩旁有顏色的光暈，直直往下 40 px 以上。地圖上還有一種「單獨一道」的綠色
+# 標記光柱（玩家標記點），所以要同時看到兩道以上、左右相隔 50～300 px、高度有重疊才算。
+# 樣本：tests/fixtures/map_idle、map_after_jump、input_box、panel_en_wall_down（12/01 斯維爾第二階段）。
+BEAM_X = (160, 1120)
+BEAM_Y = (40, 620)
+BEAM_MIN_RUN = 40
+
+
+def siege_beams(img: np.ndarray) -> List[Tuple[int, int, int]]:
+    """找畫面上的光柱，回傳 [(x, 上緣 y, 下緣 y)]。"""
+    a = img[:, :, :3].astype(np.int16)
+    mn, mx = a.min(axis=2), a.max(axis=2)
+    white = mn >= 225
+    glow = (mx >= 170) & ((mx - mn) >= 70)
+    y0, y1 = BEAM_Y
+    x0, x1 = BEAM_X
+    counts = white[y0:y1, x0:x1].sum(axis=0)
+    found: List[Tuple[int, int, int, int]] = []
+    for x in (np.nonzero(counts >= BEAM_MIN_RUN)[0] + x0):
+        best = cur = end = 0
+        for i, v in enumerate(white[y0:y1, x]):
+            cur = cur + 1 if v else 0
+            if cur > best:
+                best, end = cur, i
+        if best < BEAM_MIN_RUN:
+            continue
+        top, bot = y0 + end - best + 1, y0 + end + 1
+        side_white = max(white[top:bot, x - 7].mean(), white[top:bot, x + 7].mean())
+        gl = glow[top:bot, x - 6:x - 2].any(axis=1).mean()
+        gr = glow[top:bot, x + 3:x + 7].any(axis=1).mean()
+        if side_white < 0.3 and gl > 0.5 and gr > 0.5:
+            if found and x - found[-1][0] <= 6:          # 同一道光柱的相鄰欄：留最長的
+                if best > found[-1][1]:
+                    found[-1] = (int(x), best, top, bot)
+            else:
+                found.append((int(x), best, top, bot))
+    return [(x, top, bot) for x, _, top, bot in found]
+
+
+def wall_broken_beams(img: np.ndarray) -> bool:
+    """城堡裡冒出兩道以上的光柱（城牆已破、第二階段）。"""
+    b = siege_beams(img)
+    for i in range(len(b)):
+        for j in range(i + 1, len(b)):
+            gap = abs(b[j][0] - b[i][0])
+            overlap = min(b[i][2], b[j][2]) - max(b[i][1], b[j][1])
+            if 50 <= gap <= 300 and overlap >= 20:
+                return True
+    return False
+
+
 TEAM_ROWS = {1: 315, 2: 367, 3: 419, 4: 471}
 TEAM_STATUS_X = (62, 142)
 TEAM_ROW_H = 44

@@ -205,5 +205,26 @@ class Helpers(unittest.TestCase):
         self.assertAlmostEqual(s, 1.0, places=3)
 
 
+
+class BeamTest(unittest.TestCase):
+    """城牆破了城堡裡冒出的光柱（12/04）。"""
+
+    def test_stage2_frames(self):
+        for name in ("map_idle", "map_after_jump", "input_box", "panel_en_wall_down", "map_beams_1204"):
+            self.assertTrue(V.wall_broken_beams(load(name)), name)
+
+    def test_no_beams(self):
+        for name in ("map_far", "map_marching", "dialog_team1", "dialog_pressed", "city_view", "other_city",
+                     "own_city", "panel_en_red_left", "panel_en_protected", "panel_en_13m", "panel_zh_protected",
+                     "inner_tile_zh", "panel_en_wall_down_left"):
+            self.assertFalse(V.wall_broken_beams(load(name)), name)
+
+    def test_single_marker_beam_is_not_enough(self):
+        """地圖上單獨一道綠色標記光柱（map_idle 右邊 x≈786）不算。"""
+        img = load("map_idle").copy()
+        self.assertIn(True, [abs(b[0] - 786) <= 3 for b in V.siege_beams(img)])
+        img[:, :700] = (70, 90, 70)
+        self.assertFalse(V.wall_broken_beams(img))
+
 if __name__ == "__main__":
     unittest.main()

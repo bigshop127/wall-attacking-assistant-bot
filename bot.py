@@ -521,6 +521,12 @@ class Bot:
         """出一隊。回傳 sent / busy / wall_down / protected / retry。"""
         last, self._last_img = self._last_img, None
         img, coords = self.ensure_map(last)
+        if coords == tuple(self.s.target) and V.wall_broken_beams(img):
+            # 城堡中間冒出光柱＝城牆已破（顏色不一定）：一看到就停手，不用再點面板確認
+            self.zero_seen = 0
+            self.stats.durability = 0
+            self.log(tr("城堡裡冒出光柱＝城牆已破，停手", "Light beams rose inside the castle = the wall is down, stopping attacks"))
+            return "wall_down"
         idle, known = self.idle_teams(img)
         if known and not idle:
             return "busy"
