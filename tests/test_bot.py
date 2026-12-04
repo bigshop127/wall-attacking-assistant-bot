@@ -439,6 +439,26 @@ class MapTargets(unittest.TestCase):
         self.assertEqual(game.forbidden, [])
         self.assertTrue(any("改打 864,118" in m or "switching to 864,118" in m for m in h.logs))
 
+    def test_fixed_target_skips_relocating(self):
+        """在示意圖上設好（沒勾每次重新找、目標格屬於選的城）：開始時不回主城、不重新找，直接打。"""
+        s = B.Settings(target=(864, 119), home=(866, 118), auto_target=False, place=SVOL)
+        h = self.harness(FakeGame(), s, [SVOL])
+        h.bot.detect_home = lambda: self.fail("不該回主城定位")
+        h.bot.find_target = lambda home: self.fail("不該重新找目標")
+        h.bot.prepare()
+        self.assertEqual(h.bot.s.target, (864, 119))
+        self.assertEqual(h.bot.place, SVOL)
+
+    def test_target_of_other_place_still_relocates(self):
+        """目標格不是選的這座城的（換了城）：還是要重新找。"""
+        s = B.Settings(target=(100, 100), home=(866, 118), auto_target=False, place=SVOL)
+        h = self.harness(FakeGame(), s, [SVOL])
+        called = []
+        h.bot.detect_home = lambda: called.append("home") or (866, 118)
+        h.bot.find_target = lambda home: called.append("find") or (864, 119)
+        h.bot.prepare()
+        self.assertEqual(called, ["home", "find"])
+
     def test_known_walls_are_tried_first_and_only(self):
         h = self.harness(FakeGame(), B.Settings(walls={"861,120": sorted(OUTER)}), [SVOL])
         c = h.bot.ordered_candidates(SVOL, (866, 118))

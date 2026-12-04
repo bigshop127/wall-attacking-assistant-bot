@@ -464,7 +464,9 @@ class Bot:
 
     def prepare(self) -> None:
         place = self.s.place
-        if place is not None or self.s.auto_target or self.s.target is None:
+        # 沒勾「每次重新找」而且目標格已經設好（例如在示意圖上點過）：直接打，不回主城、不重新找
+        stale = place is not None and self.s.target is not None and not P.belongs_to(place, self.s.target)
+        if self.s.auto_target or self.s.target is None or stale:
             home = self.detect_home()
             # 鏡頭回主城時停的格子會差一兩格（同一座主城量過 865,119 和 866,118），差 2 格內算同一個
             moved = self.s.home is None or max(abs(home[0] - self.s.home[0]), abs(home[1] - self.s.home[1])) > 2

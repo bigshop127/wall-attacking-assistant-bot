@@ -61,6 +61,8 @@
    - 按 **「🗺 選擇目標…」** 打開地圖：城市是圓點、關口是菱形，顏色看等級（綠 15、藍 16、紫 17、紅 18），★ 是你的主城。
      上面可以分別關掉「城市」「關口」圖層；右邊「城市」「關口」兩個分頁可以搜尋（中文、英文名或座標）、看離主城幾格。
      點一下選取（橘色圈）→ 按「確定」。要改回自動就按「清除」。
+   - **城堡示意圖**（v1.3.0）：中間 4×4 是城堡（外圈 12 格城牆、中間 4 格守軍），外面一圈是 12 個 2×2 領地。
+     點你主城所在的領地＝自動改打離它最近的城牆格；也可以直接點城牆格指定。點過之後按開始就直接打，不會再回主城定位。
 5. 按 **「▶ 開始」**。它會：按左下主城鈕找主城座標 → 一格一格試目標的城牆格，近的先試（通常 10～30 秒）→ 開始打。
 6. 隨時要停：在任何程式裡按 **F8**，或按「■ 停止」。
 
@@ -149,6 +151,8 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
    - Click **🗺 Choose target…** to open the map: cities are dots, checkpoints are diamonds, colour = level (green 15, blue 16, purple 17, red 18), ★ = your city.
      Turn the "cities" and "checkpoints" layers on/off at the top; the "Cities" and "Checkpoints" tabs on the right are searchable (English/Chinese name or coordinates) and show the distance from your city.
      Click one (orange ring) → **OK**. **Clear** switches back to automatic.
+   - **Castle layout** (v1.3.0): the 4x4 in the middle is the castle (12 wall tiles, 4 garrison tiles); around it are 12 2x2 territory slots.
+     Click the slot your city is in to attack the nearest wall tile, or click a wall tile directly. After that, Start attacks straight away without re-locating your city.
 5. Click **▶ Start**. It taps the city button to read your city's position, tries the target's wall tiles nearest-first (usually 10–30 seconds), then starts attacking.
 6. To stop at any time press **F8** in any program, or click **■ Stop**.
 

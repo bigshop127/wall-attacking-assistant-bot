@@ -26,7 +26,8 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.2.0"
+VERSION = "1.3.0"
+LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
 
@@ -169,6 +170,18 @@ class App:
         W["rounds_lbl"].grid(row=5, column=0, sticky="w", padx=6, pady=(2, 6))
         ttk.Entry(tg, textvariable=self.v_rounds, width=6).grid(row=5, column=1, sticky="w")
 
+        lay = ttk.LabelFrame(self.root)
+        lay.pack(fill="x", **pad)
+        W["layout"] = lay
+        self.layout_title = tk.StringVar()
+        ttk.Label(lay, textvariable=self.layout_title, font=("Microsoft JhengHei UI", 10, "bold")).pack(anchor="w", padx=6)
+        self.canvas = tk.Canvas(lay, width=LAYOUT_PX, height=LAYOUT_PX, bg="#e9efe6", highlightthickness=0)
+        self.canvas.pack(side="left", padx=6, pady=4)
+        self.canvas.bind("<Button-1>", self.on_layout_click)
+        W["layout_hint"] = ttk.Label(lay, foreground="#555", wraplength=300, justify="left")
+        W["layout_hint"].pack(side="left", anchor="n", padx=6, pady=6)
+        self._bot = None
+
         run = ttk.Frame(self.root)
         run.pack(fill="x", **pad)
         W["start"] = ttk.Button(run, command=self.start)
@@ -185,7 +198,7 @@ class App:
 
         lf = ttk.Frame(self.root)
         lf.pack(fill="both", expand=True, **pad)
-        self.logbox = tk.Text(lf, height=14, width=70, state="disabled", wrap="word")
+        self.logbox = tk.Text(lf, height=10, width=70, state="disabled", wrap="word")
         sb = ttk.Scrollbar(lf, command=self.logbox.yview)
         self.logbox.configure(yscrollcommand=sb.set)
         self.logbox.pack(side="left", fill="both", expand=True)
@@ -213,6 +226,17 @@ class App:
         W["target_lbl"].configure(text=tr("目標格座標 X,Y", "Target tile X,Y"))
         W["poll_lbl"].configure(text=tr("等下一輪時每幾秒看一次", "While waiting, check every (seconds)"))
         W["rounds_lbl"].configure(text=tr("打完幾輪就停（0＝不限）", "Stop after N rounds (0 = no limit)"))
+        W["layout"].configure(text=tr("城堡示意圖", "Castle layout"))
+        W["layout_hint"].configure(text=tr(
+            "中間 4×4 是城堡：外圈 12 格是城牆、中間 4 格是守軍（第二階段）；外面一圈是 12 個領地（主城 2×2）。\n\n"
+            "• 點領地＝你的主城在這裡，自動選最近的城牆格\n• 點城牆格＝直接指定打這格\n\n"
+            "點過之後會取消「每次開始都重新找」，按開始就直接打，不用再回主城定位。點不到時照近到遠換下一格。",
+            "The 4x4 in the middle is the castle: the 12 outer tiles are walls, the 4 inner ones the garrison (stage 2). "
+            "Around it are 12 territory slots (2x2 cities).\n\n"
+            "• Click a slot = your city is here; the nearest wall tile is chosen\n• Click a wall tile = attack that tile\n\n"
+            "After a click, \"re-check every time\" is turned off, so Start attacks straight away without "
+            "re-locating your city. If a tile can't be reached, the next nearest is used."))
+        self.draw_layout()
         W["start"].configure(text=tr("▶ 開始", "▶ Start"))
         W["stop"].configure(text=tr("■ 停止", "■ Stop"))
         W["f8"].configure(text=tr("F8＝緊急停止", "F8 = emergency stop"))
@@ -263,6 +287,121 @@ class App:
         self.show_place()
         self.log(tr("目標改回自動（離主城最近的城堡）", "Target set back to automatic (the castle nearest your city)"))
 
+    # ------------------------------------------------------------ 城堡示意圖
+    def layout_place(self):
+        """示意圖要畫哪座城：選的 > 執行中在打的 > 自動找到的 > 目標格所在的城。"""
+        if self.place is not None:
+            return self.place
+        if self._bot is not None and self._bot.place is not None:
+            return self._bot.place
+        if self.auto_found is not None:
+            return self.auto_found
+        if self.realm is not None:
+            import places
+            return places.place_of(self.realm.places, self.current_target())
+        return None
+
+    def current_target(self):
+        if self._bot is not None and self._bot.s.target:
+            return tuple(self._bot.s.target)
+        return parse_xy(self.v_target.get()) if self.v_target.get().strip() else None
+
+    def current_layout(self):
+        import siege_layout as SL
+        place = self.layout_place()
+        if place is None or not place.is_city:
+            return None, None
+        walls = (self.cfg.get("walls") or {}).get(f"{place.x},{place.y}", [])
+        return place, SL.layout_for(place, [tuple(w) for w in walls], self.current_target())
+
+    def draw_layout(self) -> None:
+        import siege_layout as SL
+        c = self.canvas
+        c.delete("all")
+        place, lay = self.current_layout()
+        if lay is None:
+            self.layout_title.set(tr("還不知道要打哪座城：先按「選擇目標」，或按開始讓它自動找一次。",
+                                     "No castle yet: choose a target on the map, or press Start once to find one."))
+            return
+        self.layout_title.set(place.describe())
+        cell = LAYOUT_PX / SL.GRID
+        home = tuple(self.cfg["home"]) if self.cfg.get("home") else None
+        if self._bot is not None and self._bot.s.home:
+            home = tuple(self._bot.s.home)
+        home_slot = lay.slot_of(home)
+        target = self.current_target()
+        blocked = set(map(tuple, self._bot.blocked)) if self._bot is not None else set()
+
+        def box(xy, w, h, **kw):
+            col, row = lay.xy_to_cell(xy)
+            return c.create_rectangle(col * cell + 2, row * cell + 2, (col + w) * cell - 2, (row + h) * cell - 2, **kw)
+
+        for s in lay.slots():
+            mine = s == home_slot
+            top_left = (s[0], s[1] - 1)
+            box(top_left, 2, 2, fill="#f3c64b" if mine else "#cfe3c6", outline="#8a6d12" if mine else "#7fa06f",
+                width=2 if mine else 1, tags=("slot", f"slot:{s[0]},{s[1]}"))
+            col, row = lay.xy_to_cell(top_left)
+            cx, cy = (col + 1) * cell, (row + 1) * cell
+            if mine:
+                c.create_text(cx, cy - 7, text=tr("主城", "You"), font=("Microsoft JhengHei UI", 9, "bold"))
+            c.create_text(cx, cy + (7 if mine else 0), text=f"{s[0]},{s[1]}", font=("Consolas", 8), fill="#333")
+        for t in lay.tiles():
+            wall = lay.is_wall(t)
+            is_t = target is not None and tuple(target) == t
+            fill = "#1d2733" if is_t else ("#8e9aa8" if wall else "#5b636c")
+            box(t, 1, 1, fill=fill, outline="#d33" if t in blocked else "#cfd6dd", width=2 if t in blocked else 1)
+            if is_t:
+                col, row = lay.xy_to_cell(t)
+                c.create_text((col + .5) * cell, (row + .5) * cell, text=tr("打", "▶"), fill="white",
+                              font=("Microsoft JhengHei UI", 9, "bold"))
+        col, row = lay.xy_to_cell((lay.x0, lay.y0))
+        c.create_text((col + 2) * cell, (row + 2) * cell, text=tr("守軍", "garrison"), fill="#e6e6e6",
+                      font=("Microsoft JhengHei UI", 8))
+
+    def on_layout_click(self, ev) -> None:
+        import siege_layout as SL
+        if self.worker is not None:
+            return
+        place, lay = self.current_layout()
+        if lay is None:
+            return
+        cell = LAYOUT_PX / SL.GRID
+        col, row = int(ev.x // cell), int(ev.y // cell)
+        if not (0 <= col < SL.GRID and 0 <= row < SL.GRID):
+            return
+        xy = lay.cell_to_xy(col, row)
+        slot = next((s for s in lay.slots() if xy in lay.slot_tiles(s)), None)
+        if slot is not None:
+            target = lay.nearest_walls(slot)[0]
+            self.cfg["home"] = list(slot)
+            self.log(tr(f"主城設在 {slot[0]},{slot[1]}，改打最近的城牆格 {target[0]},{target[1]}",
+                        f"Your city set to {slot[0]},{slot[1]}; attacking the nearest wall tile {target[0]},{target[1]}"))
+        elif lay.is_wall(xy):
+            target = xy
+            self.log(tr(f"目標格改成 {xy[0]},{xy[1]}", f"Target tile set to {xy[0]},{xy[1]}"))
+        else:
+            return
+        # 記下的城牆格順序照新的主城重排（點不到時換次近的用得到）
+        walls = self.cfg.setdefault("walls", {})
+        if len(walls.get(f"{place.x},{place.y}", [])) < 12:     # 還沒實際記滿 12 格：先用示意圖的 12 格
+            walls[f"{place.x},{place.y}"] = [list(w) for w in lay.walls()]
+        self.place = place
+        self.cfg["place"] = place.to_config()
+        self.v_target.set(f"{target[0]},{target[1]}")
+        self.cfg["target"] = list(target)
+        self.v_auto.set(False)
+        self.cfg["auto_target"] = False
+        self.persist()
+        self.show_place()
+        self.retext_home()
+        self.draw_layout()
+
+    def retext_home(self) -> None:
+        home = self.cfg.get("home")
+        self.widgets["home_lbl"].configure(
+            text=tr(f"主城 {home[0]},{home[1]}", f"Your city {home[0]},{home[1]}") if home else "")
+
     def change_lang(self) -> None:
         lang = "en" if self.v_lang.get() == "English" else "zh"
         i18n.set_lang(lang)
@@ -305,6 +444,7 @@ class App:
                 elif kind == "stats":
                     self.v_state.set(payload.state)
                     self.show_stats(payload)
+                    self.draw_layout()
                 elif kind == "done":
                     self.finish(payload)
                 elif kind == "info":
@@ -409,6 +549,7 @@ class App:
             try:
                 bot = Bot(self.make_device(), s, log=self.log, stop_event=self.stop_event, debug_dir=DEBUG_DIR,
                           on_stats=lambda st: self.q.put(("stats", st)))
+                self._bot = bot
                 bot.run()
             except StopBot as e:
                 result = ("stop", e.reason + (tr(f"\n截圖：{e.shot}", f"\nScreenshot: {e.shot}") if e.shot else ""))
@@ -439,6 +580,9 @@ class App:
         kind, msg = result
         self.worker = None
         self.persist()
+        self._bot = None
+        self.retext_home()
+        self.draw_layout()
         tgt = self.cfg.get("target")
         if tgt:
             self.v_target.set(f"{tgt[0]},{tgt[1]}")
