@@ -43,6 +43,7 @@ CLOSE_DIALOG = (1000, 400)       # 進攻視窗外面
 KEY_MOVE_END, KEY_DEL = 123, 67
 PROBE_WAIT = 3.5
 TILE_TAP_TRIES = 3          # 出兵時點目標格沒開面板：最多點幾次
+FAST_STEP = 0.12            # 出兵流程裡點完一下到截圖之間等多久（截一張本身就要 0.3～0.45 秒）
 TILE_TAP_WAIT = 1.5          # 前幾次每次等多久                 # 找目標時點一格後最多等面板幾秒
 
 
@@ -101,6 +102,7 @@ class Bot:
         self.blocked: List[Tuple[int, int]] = []          # 這次執行中點不到的格子（換目標時跳過）
         self.dialog_misses = 0
         self._surveyed: set = set()
+        self._last_img: Optional[np.ndarray] = None       # 上一次出兵完最後那張畫面（下一次直接拿來用）
 
     # ------------------------------------------------------------ 基本動作
     def _real_sleep(self, sec: float) -> None:
@@ -167,10 +169,11 @@ class Bot:
         self.sleep(0.5)
         return True
 
-    def ensure_map(self) -> Tuple[np.ndarray, Tuple[int, int]]:
-        """回到「世界地圖、沒有開任何面板」的狀態，回傳 (畫面, 上方座標)。"""
+    def ensure_map(self, first: Optional[np.ndarray] = None) -> Tuple[np.ndarray, Tuple[int, int]]:
+        """回到「世界地圖、沒有開任何面板」的狀態，回傳 (畫面, 上方座標)。
+        first＝剛剛截好的畫面（出兵後視窗關掉那張），先拿它判斷，省一次截圖。"""
         for attempt in range(8):
-            img = self.shot()
+            img = first if (attempt == 0 and first is not None) else self.shot()
             if self.close_any_panel(img):
                 continue
             if V.input_box_open(img):
@@ -499,9 +502,9 @@ class Bot:
         # 沒開就隔一下再點同一格，比等滿 3.5 秒再重新跳座標（約 10 秒）快很多。
         for attempt in range(TILE_TAP_TRIES):
             self.tap(TILE_TAP)
-            self.sleep(0.3)             # 面板彈出動畫
+            self.sleep(FAST_STEP)       # 面板彈出動畫（check 要等按鈕顏色出來，太早截到也只是再截一張）
             last = attempt == TILE_TAP_TRIES - 1
-            panel, img = self.wait_for(check, PROBE_WAIT if last else TILE_TAP_WAIT)
+            panel, img = self.wait_for(check, PROBE_WAIT if last else TILE_TAP_WAIT, FAST_STEP)
             if panel or seen.get("p") is not None or V.find_any_panel(img) is not None:
                 break
         return (panel or seen.get("p")), img  # type: ignore[return-value]
@@ -514,7 +517,8 @@ class Bot:
 
     def attack_once(self) -> str:
         """出一隊。回傳 sent / busy / wall_down / protected / retry。"""
-        img, coords = self.ensure_map()
+        last, self._last_img = self._last_img, None
+        img, coords = self.ensure_map(last)
         idle, known = self.idle_teams(img)
         if known and not idle:
             return "busy"
@@ -560,8 +564,8 @@ class Bot:
             return "retry"
         # 紅色 Attack、耐久度 > 0
         self.tap(panel.button_xy)
-        self.sleep(0.3)                 # 進攻視窗淡入
-        dialog, img = self.wait_for(lambda im: V.find_castle_panel(im) is None and V.find_attack_dialog(im), 3.0)
+        self.sleep(FAST_STEP)           # 進攻視窗淡入
+        dialog, img = self.wait_for(lambda im: V.find_castle_panel(im) is None and V.find_attack_dialog(im), 3.0, FAST_STEP)
         if not dialog:
             self.save_debug(img, "no_dialog")
             self.dialog_misses += 1
@@ -597,9 +601,11 @@ class Bot:
                 self.log(tr(f"換不到第 {choice} 隊，改派第 {fallback} 隊", f"Couldn't switch to team {choice}, sending team {fallback}"))
                 dialog, choice = d3, fallback
         self.tap(dialog.attack_xy)
-        self.sleep(0.3)
-        # 視窗關掉＝出發了
-        self.wait_for(lambda im: not V.find_attack_dialog(im), 2.5)
+        self.sleep(FAST_STEP)
+        # 視窗關掉＝出發了；這張畫面留給下一次出兵當第一張（省一次截圖）
+        gone, img = self.wait_for(lambda im: not V.find_attack_dialog(im), 2.5, FAST_STEP)
+        if gone:
+            self._last_img = img
         self.stats.attacks += 1
         self.advance_rotation(choice)
         self.log(tr(f"第 {choice} 隊出發（城牆耐久度 {fmt(panel.durability)}）",
@@ -677,7 +683,7 @@ class Bot:
                 if busy_since is None:
                     busy_since = self._now()
                     self.set_state(tr("等隊伍回來", "Waiting for a team to come back"))
-                self.sleep(0.6)
+                self.sleep(0.3)
                 continue
             busy_since = None
             if r == "retry":

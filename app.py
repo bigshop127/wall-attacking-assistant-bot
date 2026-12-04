@@ -461,6 +461,10 @@ class App:
 
     def on_close(self) -> None:
         self.stop_event.set()
+        # 執行中直接關視窗：等背景執行緒收尾（它會把主城、目標、記下的城牆格寫回 cfg）再存檔
+        if self.worker is not None:
+            self.worker.join(timeout=5)
+        self.persist()
         self.root.destroy()
 
 
