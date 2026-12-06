@@ -81,12 +81,31 @@ class FakeGame:
         self.cards_work = True       # False＝點卡片沒反應（測退路）
         self.extra = {}              # 其他格子點下去出哪一張面板：{(x, y): 截圖名稱}
         self.jumps = []              # 跳轉過的座標
+        self.now = lambda: 0.0       # Harness 會換成假時鐘
+        self.dialog_at = 0.0
+        self.ready_after = 0.0       # 進攻視窗打開後幾秒內點進攻沒反應（淡入中）
+        self.ignore_attack = 0       # 接下來幾次按面板攻擊沒反應
+        self.march = 0.5             # 出發後隊伍欄顯示「行軍中」幾秒
+        self.busy_until = {}
+
+    def is_busy(self, t):
+        return self.busy_until.get(t, -1.0) > self.now()
+
+    def sidebar(self, img):
+        """左側隊伍欄照目前哪隊在行軍畫（行軍中的列從 map_marching 抄過來）。"""
+        img = img.copy()
+        marching = load("map_marching")
+        x0, x1 = V.TEAM_STATUS_X
+        for t, y in V.TEAM_ROWS.items():
+            if self.is_busy(t):
+                img[y:y + V.TEAM_ROW_H, x0:x1] = marching[y:y + V.TEAM_ROW_H, x0:x1]
+        return img
 
     # -- 畫面 --
     def screenshot(self):
         if self.state == "map":
             base = load("map_idle") if self.phase == "wall_down" else no_beams(load("map_idle"))
-            return render_coords(base, self.camera)
+            return self.sidebar(render_coords(base, self.camera))
         if self.state == "input":
             return load("input_box")
         if self.state == "panel":
@@ -95,6 +114,8 @@ class FakeGame:
             return render_coords(load("other_city"), self.camera)
         if self.state == "city":
             return load("city_view")
+        if self.state == "dialog" and self.now() - self.dialog_at < self.ready_after:
+            return self.sidebar(render_coords(no_beams(load("map_idle")), self.camera))   # 視窗還在淡入（還看不出來）
         if self.state == "dialog":
             img = load("dialog_team1")
             col = img[52:142, 224:236].copy()           # 第 1 隊卡片的亮白右框
@@ -156,8 +177,13 @@ class FakeGame:
             if panel.button_xy is not None and near(p, panel.button_xy, 40):
                 if panel.button != "red" or panel.wall_down:
                     self.forbidden.append(("pressed_" + self.phase, p))
+                if self.ignore_attack > 0:
+                    self.ignore_attack -= 1
+                    return
                 self.state = "dialog"
-                self.selected = 1            # 遊戲每次都預選最前面的空閒隊伍
+                self.dialog_at = self.now()
+                # 遊戲預選編號最小的空閒隊伍（都在忙就第 1 隊）
+                self.selected = next((t for t in (1, 2, 3, 4) if not self.is_busy(t)), 1)
             else:
                 self.state = "map"
         elif self.state == "dialog":
@@ -167,7 +193,10 @@ class FakeGame:
                         self.selected = t
                     return
             if near(p, (622, 252), 40):
+                if self.now() - self.dialog_at < self.ready_after:
+                    return                   # 視窗還在淡入，點了沒反應
                 self.sent.append(self.selected)
+                self.busy_until[self.selected] = self.now() + self.march
                 self.state = "map"
             else:
                 self.state = "map"
@@ -193,6 +222,7 @@ class Harness:
         self.stop_after_waits = stop_after_waits
         self.max_sleeps = max_sleeps
         self.bot = B.Bot(game, settings, log=self.logs.append, stop_event=self.stop, sleep=self.sleep, now=self.now)
+        game.now = self.now
 
     def now(self):
         return self.t
@@ -296,10 +326,71 @@ class AttackFlow(unittest.TestCase):
         h.run()
         self.assertEqual(game.sent, [2, 4, 2, 4])
 
+    def _run_until(self, game, h, n):
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= n:
+                h.stop.set()
+        game.tap = tap
+        shots = []
+        orig_shot = game.screenshot
+
+        def shot():
+            shots.append(len(game.sent))
+            return orig_shot()
+        game.screenshot = shot
+        h.run()
+        return shots
+
+    def test_fast_send_after_each_team_learned(self):
+        """每隊慢速出兵一次記下進攻鈕位置，之後快速出兵：輪轉不變、每次截圖變少。"""
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        shots = self._run_until(game, h, 8)
+        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2, 3, 4])
+        self.assertEqual(game.forbidden, [])
+        self.assertEqual(set(h.bot.go_xy), {1, 2, 3, 4})
+        self.assertGreaterEqual(h.bot.fast_sends, 3)   # 第 8 次出兵時就停了，可能來不及記
+        per = [shots.count(k) for k in range(8)]
+        self.assertLess(max(per[5:8]), min(per[1:4]))     # 快速出兵比慢速少截圖
+        self.assertTrue(any("快速" in m or "(fast)" in m for m in h.logs))
+
+    def test_fast_send_too_early_waits_longer(self):
+        """視窗還在淡入時點進攻沒反應：這次照畫面慢慢出兵，之後等久一點；不會重複出兵。"""
+        game = FakeGame()
+        game.ready_after = 0.6
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        self._run_until(game, h, 10)
+        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2, 3, 4, 1, 2])
+        self.assertEqual(game.forbidden, [])
+        self.assertGreaterEqual(h.bot.dialog_wait, 0.6)
+        self.assertGreater(h.bot.fast_sends, 0)
+
+    def test_fast_send_gives_up_after_repeated_misses(self):
+        """快速出兵時攻擊一直沒按到（面板還在）：關掉重來，連 3 次就改回慢速，照樣出兵。"""
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) == 4 and h.bot.fast_fails == 0 and not getattr(game, "_armed", False):
+                game._armed = True
+                game.ignore_attack = 3
+        game.tap = tap
+        self._run_until(game, h, 6)
+        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2])
+        self.assertEqual(game.forbidden, [])
+        self.assertGreaterEqual(h.bot.fast_fails, B.FAST_GIVE_UP)
+        self.assertIsNone(h.bot.fast_plan({1: "idle", 2: "idle", 3: "idle", 4: "idle"}))
+
     def test_card_tap_ignored_falls_back_to_preset(self):
         """點卡片換不過去：照遊戲預選的隊出兵，不卡住。"""
         game = FakeGame()
         game.cards_work = False
+        game.march = 0.0             # 隊伍馬上回來：遊戲每次都預選第 1 隊
         h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
         orig = game.tap
 

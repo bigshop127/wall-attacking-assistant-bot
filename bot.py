@@ -14,6 +14,10 @@
        黃色 Declare war／宣戰 → 保護期，等下一輪
   4. 「Attack city／進攻城市」視窗 → 確認選中的是勾選且空閒的隊伍（不是就點那一隊的卡片）→ 點黃色 Attack
 
+快速出兵（12/06）：每隊第一次照上面一步一步確認，並記下「選中這隊時進攻鈕的位置」（視窗會對齊選中那隊的卡片）；
+之後按完紅色攻擊就不再截圖，直接（點卡片換隊→）點記下的進攻鈕，最後截一張確認出發了。視窗還開著＝點太早，
+這次照畫面慢慢來、之後等久一點；面板還在或畫面不對就關掉重來，連續 3 次不行就這次執行改回慢速。
+
 不是城堡面板（別人主城、自己主城、空地…）絕對不按任何按鈕，只點面板外面關掉。
 看不懂的畫面就停下來、存一張截圖到 debug\\，不亂點。
 """
@@ -45,6 +49,12 @@ PROBE_WAIT = 3.5
 TILE_TAP_TRIES = 3          # 出兵時點目標格沒開面板：最多點幾次
 FAST_STEP = 0.12            # 出兵流程裡點完一下到截圖之間等多久（截一張本身就要 0.3～0.45 秒）
 TILE_TAP_WAIT = 1.5          # 前幾次每次等多久                 # 找目標時點一格後最多等面板幾秒
+# 快速出兵（12/06）：進攻視窗會對齊「選中那隊」的卡片，所以每隊的進攻鈕位置固定。
+# 每隊第一次照舊截圖確認並記下位置，之後按完攻擊就直接點卡片／進攻，最後只截一張確認。
+FAST_DIALOG_WAIT = 0.45      # 按攻擊後等進攻視窗淡入多久再點（點太早視窗還在→自動加長）
+FAST_DIALOG_MAX = 1.0
+FAST_CARD_WAIT = 0.35        # 點卡片換隊後，等視窗移到那隊旁邊
+FAST_GIVE_UP = 3             # 連續幾次快速出兵不成功就這次執行都改回慢速
 
 
 class StopBot(Exception):
@@ -103,6 +113,10 @@ class Bot:
         self.dialog_misses = 0
         self._surveyed: set = set()
         self._last_img: Optional[np.ndarray] = None       # 上一次出兵完最後那張畫面（下一次直接拿來用）
+        self.go_xy: Dict[int, Tuple[int, int]] = {}       # 每隊選中時進攻鈕的位置（慢速出兵時記下）
+        self.dialog_wait = FAST_DIALOG_WAIT
+        self.fast_fails = 0
+        self.fast_sends = 0
 
     # ------------------------------------------------------------ 基本動作
     def _real_sleep(self, sec: float) -> None:
@@ -530,6 +544,7 @@ class Bot:
         idle, known = self.idle_teams(img)
         if known and not idle:
             return "busy"
+        sidebar = V.team_status(img)
         panel, img = self.open_panel(coords)
         if panel is not None and panel.button == "own":
             self.close_panel(panel)
@@ -571,9 +586,16 @@ class Bot:
             self.log(tr("讀不出城牆耐久度，再看一次", "Couldn't read the wall durability, checking again"))
             return "retry"
         # 紅色 Attack、耐久度 > 0
-        self.tap(panel.button_xy)
-        self.sleep(FAST_STEP)           # 進攻視窗淡入
-        dialog, img = self.wait_for(lambda im: V.find_castle_panel(im) is None and V.find_attack_dialog(im), 3.0, FAST_STEP)
+        fast = self.fast_plan(sidebar)
+        if fast is not None:
+            r, dialog, img = self.fast_send(panel, *fast)
+            if r is not None:
+                return r
+            # dialog＝視窗還開著（點太早／換隊沒換過去）：接下面的慢速流程，照畫面上的視窗出兵
+        else:
+            self.tap(panel.button_xy)
+            self.sleep(FAST_STEP)           # 進攻視窗淡入
+            dialog, img = self.wait_for(lambda im: V.find_castle_panel(im) is None and V.find_attack_dialog(im), 3.0, FAST_STEP)
         if not dialog:
             self.save_debug(img, "no_dialog")
             self.dialog_misses += 1
@@ -614,12 +636,103 @@ class Bot:
         gone, img = self.wait_for(lambda im: not V.find_attack_dialog(im), 2.5, FAST_STEP)
         if gone:
             self._last_img = img
+            if dialog.selected == choice:
+                self.go_xy[choice] = dialog.attack_xy     # 記下這隊的進攻鈕位置，下次快速出兵用
+        return self.sent(choice, panel)
+
+    def sent(self, choice: int, panel: V.CastlePanel, fast: bool = False) -> str:
         self.stats.attacks += 1
         self.advance_rotation(choice)
-        self.log(tr(f"第 {choice} 隊出發（城牆耐久度 {fmt(panel.durability)}）",
-                    f"Team {choice} sent (wall durability {fmt(panel.durability)})"))
+        what = tr("關口耐久度", "checkpoint durability") if panel.kind == "gate" else tr("城牆耐久度", "wall durability")
+        tag = tr("（快速）", " (fast)") if fast else ""
+        self.log(tr(f"第 {choice} 隊出發{tag}（{what} {fmt(panel.durability)}）",
+                    f"Team {choice} sent{tag} ({what} {fmt(panel.durability)})"))
         self.set_state(tr("攻擊中", "Attacking"))
         return "sent"
+
+    # ------------------------------------------------------------ 快速出兵
+    def fast_plan(self, sidebar: Dict[int, str]) -> Optional[Tuple[int, int]]:
+        """能不能快速出兵：回傳 (要派的隊, 遊戲會預選的隊)，不行就 None。
+
+        遊戲打開進攻視窗時預選「編號最小的空閒隊」（12/06 錄影證實，跟左側隊伍欄一致）。
+        要派的隊＝輪轉順序裡第一支空閒的勾選隊伍；兩隊不同就點卡片換。
+        兩隊的進攻鈕位置都要已經記下來（各自慢速出兵過一次）。
+        """
+        if self.fast_fails >= FAST_GIVE_UP:
+            return None
+        preset = None
+        for t in sorted(V.TEAM_ROWS):
+            st = sidebar.get(t, "unknown")
+            if st == "unknown":
+                return None             # 隊伍欄看不清楚就不猜
+            if st == "idle":
+                preset = t
+                break
+        if preset is None:
+            return None
+        choice = next((t for t in self.rotation() if sidebar.get(t) == "idle"), None)
+        if choice is None or choice not in self.go_xy or preset not in self.go_xy:
+            return None
+        return choice, preset
+
+    def fast_send(self, panel: V.CastlePanel, choice: int, preset: int
+                  ) -> Tuple[Optional[str], Optional[V.AttackDialog], np.ndarray]:
+        """按攻擊 →（換隊）→ 進攻，中間不截圖；最後截一兩張確認。
+
+        回傳 (結果, 還開著的進攻視窗, 最後那張畫面)：結果不是 None 就直接回給 attack_once；
+        結果是 None＝視窗還開著，交給慢速流程照畫面處理。
+        """
+        self.tap(panel.button_xy)
+        self.sleep(self.dialog_wait)
+        if choice != preset:
+            self.tap(V.DIALOG_CARD_CENTERS[choice])
+            self.sleep(FAST_CARD_WAIT)
+        self.tap(self.go_xy[choice])
+        self.sleep(FAST_STEP)
+        # 最多看兩張：視窗、面板都不在而且那隊在隊伍欄變「行軍中」＝出發了（出發後約 0.4 秒內就會變）。
+        # 那隊還是空閒＝攻擊可能沒按到、進攻那下只是把面板點掉了（或視窗晚出來）→ 隔 0.3 秒再看一張。
+        for look in range(2):
+            img = self.shot()
+            dialog = V.find_attack_dialog(img)
+            if dialog is not None or V.find_castle_panel(img) is not None or V.find_any_panel(img) is not None:
+                break
+            if V.team_status(img).get(choice, "unknown") != "idle":     # 被戰報蓋住看不清楚也算出發
+                self.fast_fails = 0
+                self.fast_sends += 1
+                self._last_img = img
+                return self.sent(choice, panel, fast=True), None, img
+            if look == 0:
+                self.sleep(0.3)
+        else:
+            self.fast_fails += 1
+            self.log(tr(f"快速出兵後第 {choice} 隊沒有出發（攻擊可能沒按到），重來",
+                        f"Team {choice} didn't leave after the fast taps (Attack may not have registered), retrying"))
+            self._last_img = img
+            self.note_give_up()
+            return "retry", None, img
+        if dialog is not None:
+            # 進攻點太早（視窗還在淡入）或換隊沒換過去：等久一點，這次照畫面上的視窗慢慢來
+            if self.dialog_wait >= FAST_DIALOG_MAX:
+                self.fast_fails += 1        # 已經等到最久還是這樣才算失敗
+            self.dialog_wait = min(FAST_DIALOG_MAX, self.dialog_wait + 0.1)
+            if dialog.selected in self.go_xy and dialog.selected is not None:
+                gx, gy = self.go_xy[dialog.selected]
+                if abs(gx - dialog.attack_xy[0]) > 12 or abs(gy - dialog.attack_xy[1]) > 12:
+                    self.go_xy[dialog.selected] = dialog.attack_xy      # 位置變了：重記
+            self.log(tr(f"快速出兵時進攻視窗還開著，改慢速（之後按攻擊後等 {self.dialog_wait:.2f} 秒）",
+                        f"Attack window still open after the fast taps, finishing slowly (now waiting {self.dialog_wait:.2f}s)"))
+            return None, dialog, img
+        # 攻擊沒按到（面板還在）或點到別的東西：關掉，下次從頭來
+        self.fast_fails += 1
+        self.log(tr("快速出兵沒成功（畫面上不是預期的樣子），關掉重來", "Fast send didn't go through, closing and retrying"))
+        self.close_any_panel(img)       # 只認得面板才關；認不出的畫面交給下一次 ensure_map，不亂點
+        self.note_give_up()
+        return "retry", None, img
+
+    def note_give_up(self) -> None:
+        if self.fast_fails == FAST_GIVE_UP:
+            self.log(tr(f"快速出兵連續 {FAST_GIVE_UP} 次不成功，這次改回慢速出兵",
+                        f"Fast send failed {FAST_GIVE_UP} times in a row, using the careful mode for this run"))
 
     def rotation(self) -> List[int]:
         """勾選的隊伍，從「輪到的那隊」開始排：四隊輪流出兵，每隊損兵平均。"""
