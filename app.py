@@ -86,6 +86,9 @@ class App:
         self.v_auto = tk.BooleanVar(value=self.cfg.get("auto_target", True))
         self.v_poll = tk.StringVar(value=str(self.cfg.get("wait_poll", 20)))
         self.v_rounds = tk.StringVar(value=str(self.cfg.get("max_rounds", 0)))
+        from bot import fmt_amount
+        stop_at = int(self.cfg.get("stop_at") or 0)
+        self.v_stop_at = tk.StringVar(value=fmt_amount(stop_at) if stop_at else "0")
         self.v_lang = tk.StringVar(value="English" if i18n.LANG == "en" else "中文")
         self.v_state = tk.StringVar()
         self.v_stats = tk.StringVar()
@@ -167,8 +170,13 @@ class App:
         W["poll_lbl"].grid(row=4, column=0, sticky="w", padx=6, pady=2)
         ttk.Entry(tg, textvariable=self.v_poll, width=6).grid(row=4, column=1, sticky="w")
         W["rounds_lbl"] = ttk.Label(tg)
-        W["rounds_lbl"].grid(row=5, column=0, sticky="w", padx=6, pady=(2, 6))
+        W["rounds_lbl"].grid(row=5, column=0, sticky="w", padx=6, pady=2)
         ttk.Entry(tg, textvariable=self.v_rounds, width=6).grid(row=5, column=1, sticky="w")
+        W["stop_at_lbl"] = ttk.Label(tg)
+        W["stop_at_lbl"].grid(row=6, column=0, sticky="w", padx=6, pady=(2, 6))
+        ttk.Entry(tg, textvariable=self.v_stop_at, width=12).grid(row=6, column=1, sticky="w", pady=(2, 6))
+        W["stop_at_hint"] = ttk.Label(tg, foreground="#666")
+        W["stop_at_hint"].grid(row=6, column=2, sticky="w", padx=8, pady=(2, 6))
 
         lay = ttk.LabelFrame(self.root)
         lay.pack(fill="x", **pad)
@@ -226,6 +234,8 @@ class App:
         W["target_lbl"].configure(text=tr("目標格座標 X,Y", "Target tile X,Y"))
         W["poll_lbl"].configure(text=tr("等下一輪時每幾秒看一次", "While waiting, check every (seconds)"))
         W["rounds_lbl"].configure(text=tr("打完幾輪就停（0＝不限）", "Stop after N rounds (0 = no limit)"))
+        W["stop_at_lbl"].configure(text=tr("耐久度剩多少就停手", "Stop when durability is at or below"))
+        W["stop_at_hint"].configure(text=tr("例：2億、5000萬；0＝打到破為止", "e.g. 200M, 1.5B; 0 = until it breaks"))
         W["layout"].configure(text=tr("城堡示意圖", "Castle layout"))
         W["layout_hint"].configure(text=tr(
             "中間 4×4 是城堡：外圈 12 格是城牆、中間 4 格是守軍（第二階段）；外面一圈是 12 個領地（主城 2×2）。\n\n"
@@ -481,9 +491,15 @@ class App:
         except ValueError:
             messagebox.showwarning("", tr("秒數和輪數要填數字。", "Seconds and rounds must be numbers."))
             return None
+        from bot import parse_amount
+        stop_at = parse_amount(self.v_stop_at.get())
+        if stop_at is None:
+            messagebox.showwarning("", tr("停手的耐久度請填成「2億」「5000萬」或數字（0＝打到破為止）。",
+                                          "Type the stop durability like \"200M\", \"1.5B\" or a plain number (0 = until it breaks)."))
+            return None
         self.cfg.update({"serial": self.v_serial.get().strip() or "127.0.0.1:5555", "teams": teams,
                          "target": list(target) if target else None, "auto_target": bool(self.v_auto.get()),
-                         "wait_poll": poll, "max_rounds": rounds,
+                         "wait_poll": poll, "max_rounds": rounds, "stop_at": stop_at,
                          "place": self.place.to_config() if self.place else None})
         self.persist()
         return self.cfg
@@ -532,6 +548,7 @@ class App:
         s = Settings(teams=cfg["teams"], home=tuple(cfg["home"]) if cfg.get("home") else None,
                      target=tuple(cfg["target"]) if cfg.get("target") else None, auto_target=cfg["auto_target"],
                      wait_poll=cfg["wait_poll"], max_rounds=cfg["max_rounds"], place=self.place,
+                     stop_at=int(cfg.get("stop_at") or 0),
                      walls={k: [tuple(c) for c in v] for k, v in (self.cfg.get("walls") or {}).items()})
         self.stop_event = threading.Event()
         self.widgets["start"].configure(state="disabled")

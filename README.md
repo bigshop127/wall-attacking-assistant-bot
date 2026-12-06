@@ -76,6 +76,7 @@
 | 目標格座標 | 自動找到會填在這裡；也可以自己填（例如 `864,119`） |
 | 等下一輪時每幾秒看一次 | 第二階段／保護期時，每隔幾秒點一次目標格看新的一輪開始了沒（預設 20 秒） |
 | 打完幾輪就停 | 0＝一直打下去 |
+| 耐久度剩多少就停手 | 例如「2億」「5000萬」：城牆／關口耐久度降到這個數字（含）以下就停手；0＝打到破為止 |
 
 ### 它怎麼判斷
 | 看到 | 做什麼 |
@@ -165,7 +166,7 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
 | Re-locate your city… | Ticked: every start re-reads your city and re-checks the target (works after you relocate). Unticked and no target chosen: attacks the tile typed below |
 | Target tile X,Y | Filled in automatically; you can also type one (e.g. `864,119`) |
 | While waiting, check every (seconds) | During stage 2 / protection it taps the target every N seconds to see if a new round has started (default 20) |
-| Stop after N rounds | 0 = keep going |
+| Stop when durability is at or below | e.g. "200M" or "1.5B": stop once the wall / checkpoint durability drops to this or lower; 0 = until it breaks |
 
 ### How it decides
 | It sees | It does |

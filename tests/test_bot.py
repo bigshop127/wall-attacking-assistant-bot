@@ -386,6 +386,58 @@ class AttackFlow(unittest.TestCase):
         self.assertGreaterEqual(h.bot.fast_fails, B.FAST_GIVE_UP)
         self.assertIsNone(h.bot.fast_plan({1: "idle", 2: "idle", 3: "idle", 4: "idle"}))
 
+    def test_parse_amount(self):
+        self.assertEqual(B.parse_amount("2億"), 200_000_000)
+        self.assertEqual(B.parse_amount("2.5億"), 250_000_000)
+        self.assertEqual(B.parse_amount("5000萬"), 50_000_000)
+        self.assertEqual(B.parse_amount("1,200,000,000"), 1_200_000_000)
+        self.assertEqual(B.parse_amount("300M"), 300_000_000)
+        self.assertEqual(B.parse_amount("1.5b"), 1_500_000_000)
+        self.assertEqual(B.parse_amount(""), 0)
+        self.assertEqual(B.parse_amount("0"), 0)
+        self.assertIsNone(B.parse_amount("abc"))
+        self.assertIsNone(B.parse_amount("-1"))
+
+    def test_stop_at_stops_before_attacking(self):
+        """耐久度（13 億）已經在停手線（14 億）以下：連讀兩次確認後停，一次都不出兵。"""
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False, stop_at=B.parse_amount("14億")))
+        e = h.run()
+        self.assertEqual(game.sent, [])
+        self.assertEqual(game.forbidden, [])
+        self.assertIsNotNone(e)
+        self.assertTrue("停手" in e.reason or "Stopping" in e.reason)
+
+    def test_stop_at_above_durability_keeps_attacking(self):
+        game = FakeGame()
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False, stop_at=B.parse_amount("13億")))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 3:
+                h.stop.set()
+        game.tap = tap
+        h.run()
+        self.assertEqual(len(game.sent), 3)
+
+    def test_stop_at_ignores_single_misread(self):
+        """OCR 偶爾少讀一位數（13 億讀成 1379 萬）：只讀到一次低於停手線不停。"""
+        game = FakeGame()
+        panels = ["panel_en_13m"]
+        game._panel_for = lambda: load(panels.pop(0)) if panels else load("panel_en_red_left")
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False, stop_at=B.parse_amount("1億")))
+        orig = game.tap
+
+        def tap(x, y):
+            orig(x, y)
+            if len(game.sent) >= 2:
+                h.stop.set()
+        game.tap = tap
+        e = h.run()
+        self.assertEqual(len(game.sent), 2)
+        self.assertFalse(e is not None and "停手（" in e.reason)
+
     def test_card_tap_ignored_falls_back_to_preset(self):
         """點卡片換不過去：照遊戲預選的隊出兵，不卡住。"""
         game = FakeGame()

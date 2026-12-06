@@ -34,6 +34,7 @@ from PIL import Image
 
 import places as P
 import vision as V
+import i18n
 from i18n import tr
 
 TILE_TAP = (640, 265)           # 座標跳轉後，目標格在畫面上的位置（12/01 實測多格都中）
@@ -57,6 +58,38 @@ FAST_CARD_WAIT = 0.35        # 點卡片換隊後，等視窗移到那隊旁邊
 FAST_GIVE_UP = 3             # 連續幾次快速出兵不成功就這次執行都改回慢速
 
 
+_UNITS = {"億": 100_000_000, "亿": 100_000_000, "萬": 10_000, "万": 10_000,
+          "b": 1_000_000_000, "m": 1_000_000, "k": 1_000}
+
+
+def parse_amount(text: str) -> Optional[int]:
+    """「2億」「2.5億」「5000萬」「1,200,000,000」「300m」「1.5b」→ 整數；空白＝0；看不懂＝None。"""
+    t = text.strip().lower().replace(",", "").replace("，", "").replace(" ", "")
+    if not t:
+        return 0
+    mult = 1
+    for u, m in _UNITS.items():
+        if t.endswith(u):
+            t, mult = t[:-len(u)], m
+            break
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    if v < 0:
+        return None
+    return int(round(v * mult))
+
+
+def fmt_amount(v: int) -> str:
+    """給人看的：中文 2億、5000萬；英文 200M、1.5B。"""
+    units = (("B", 1_000_000_000), ("M", 1_000_000)) if i18n.LANG == "en" else (("億", 100_000_000), ("萬", 10_000))
+    for u, m in units:
+        if v >= m:
+            return f"{v / m:g}{u}"
+    return f"{v:,}"
+
+
 class StopBot(Exception):
     """要停下來（使用者按停止／F8、或遇到看不懂的畫面）。reason 給人看；shot 是存下來的截圖路徑。"""
 
@@ -78,6 +111,7 @@ class Settings:
     place: Optional[P.Place] = None               # 在地圖上選的城市／關口；None＝自動找離主城最近的城堡
     auto_cities: int = 3                          # 自動模式最多試幾座最近的城堡（自己聯盟的城會跳過）
     walls: Dict[str, List[Tuple[int, int]]] = field(default_factory=dict)   # 記住的城牆格 {"錨點x,y": [格子…]}
+    stop_at: int = 0                              # 城牆／關口耐久度剩這麼多（含）以下就停手；0＝打到破為止
 
 
 @dataclass
@@ -103,6 +137,7 @@ class Bot:
         self._now = now
         self.stats = Stats()
         self.zero_seen = 0
+        self.low_seen = 0                # 連續幾次讀到耐久度 ≤ stop_at（讀錯一位數會變很小，所以要連兩次）
         self.misses = 0
         self._force_jump = False
         self._next_idx = 0               # 輪轉：下一個輪到第幾隊（勾選隊伍排序後的索引）
@@ -585,6 +620,14 @@ class Bot:
             self.close_panel(panel)
             self.log(tr("讀不出城牆耐久度，再看一次", "Couldn't read the wall durability, checking again"))
             return "retry"
+        if self.s.stop_at > 0 and panel.durability <= self.s.stop_at:
+            # 耐久度到使用者設定的停手線：連讀兩次都到才停（OCR 偶爾少讀一位數，數字會突然變很小）
+            self.close_panel(panel)
+            self.low_seen += 1
+            if self.low_seen < 2:
+                return "retry"
+            return "stop_at"
+        self.low_seen = 0
         # 紅色 Attack、耐久度 > 0
         fast = self.fast_plan(sidebar)
         if fast is not None:
@@ -810,6 +853,12 @@ class Bot:
             if r == "retry":
                 self.sleep(0.3)
                 continue
+            if r == "stop_at":
+                what = tr("關口", "checkpoint") if self.place and not self.place.is_city else tr("城牆", "wall")
+                raise StopBot(tr(f"{what}耐久度剩 {fmt(self.stats.durability)}，已到設定的 {fmt_amount(self.s.stop_at)} 以下，"
+                                 f"停手（共出兵 {self.stats.attacks} 次）",
+                                 f"The {what} durability is down to {fmt(self.stats.durability)}, at or below your limit of "
+                                 f"{fmt_amount(self.s.stop_at)}. Stopping ({self.stats.attacks} attacks sent)"))
             if r == "gate_down":
                 self.stats.rounds += 1
                 raise StopBot(tr(f"關口已破（耐久度 0），共出兵 {self.stats.attacks} 次，停止",
