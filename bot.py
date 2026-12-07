@@ -358,7 +358,7 @@ class Bot:
             self.remember_wall(place, c)
             if panel.button == "own":
                 return c, "own", panel
-            if panel.button in ("red", "yellow"):
+            if panel.button in ("red", "yellow", "wait"):
                 return c, "found", panel
             if want == "gate":
                 return c, "closed", panel
@@ -490,7 +490,7 @@ class Bot:
         for c in self.candidates(home):
             self.log(tr(f"看看 {c[0]},{c[1]}…", f"Checking {c[0]},{c[1]}…"))
             panel = self.probe(c)
-            if panel is not None and panel.kind == "wall" and panel.button in ("red", "yellow"):
+            if panel is not None and panel.kind == "wall" and panel.button in ("red", "yellow", "wait"):
                 self.log_target(c, panel)
                 return c
         self.fail(self.shot(), tr("主城附近找不到城堡的城牆格。可以在介面上手動填目標格座標。",
@@ -507,7 +507,7 @@ class Bot:
 
     def verify_target(self, xy: Tuple[int, int]) -> bool:
         panel = self.probe(xy)
-        if panel is None or panel.button not in ("red", "yellow"):
+        if panel is None or panel.button not in ("red", "yellow", "wait"):
             return False
         return self.s.place is None or panel.kind == ("wall" if self.s.place.is_city else "gate")
 
@@ -620,7 +620,8 @@ class Bot:
         self.misses = 0
         if panel.durability is not None:
             self.stats.durability = panel.durability
-        if panel.button == "yellow":
+        if panel.button in ("yellow", "wait"):
+            # 保護期（黃色宣戰），或宣戰還沒完成（最右邊的攻擊是灰的）：等，絕不按別的紅鈕（取消宣戰）
             self.close_panel(panel)
             self.zero_seen = 0
             return "protected"

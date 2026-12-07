@@ -311,7 +311,7 @@ class CastlePanel:
     label_xy: Tuple[int, int]           # 「Wall Durability／城牆耐久度」（關口是「Durability／耐久度」）標籤左上角
     lang: str                           # 認出的是哪一種語言的標籤（en / zh）
     durability: Optional[int]           # 城牆耐久度；讀不出來是 None
-    button: str                         # red＝攻擊、yellow＝宣戰（保護期）、own＝自己聯盟的城（駐守＋捐獻兩顆黃鈕）、none＝沒找到
+    button: str                         # red＝攻擊、yellow＝宣戰（保護期）、own＝自己聯盟的城（駐守＋捐獻兩顆黃鈕）、wait＝最右邊的攻擊是灰的（宣戰還沒完成）、none＝沒找到
     button_xy: Optional[Tuple[int, int]]  # 右邊按鈕中心
     side: str                           # 面板在畫面左半還是右半（關面板要點另一邊）
     score: float = 0.0
@@ -501,16 +501,32 @@ def find_castle_panel(img: np.ndarray) -> Optional[CastlePanel]:
     sub = img[by0:by1, bx0:bx1]
     button, bxy = "none", None
     if sub.size:
-        red, yellow, _ = _color_masks(sub)
-        reds, yellows = _blobs(red, 70, 25), _blobs(yellow, 70, 25)
+        red, yellow, blue = _color_masks(sub)
+        reds, yellows, blues = _blobs(red, 70, 25), _blobs(yellow, 70, 25), _blobs(blue, 70, 25)
+        # 12/07：我們聯盟宣戰的關口，面板是「查看（藍）＋取消宣戰（紅）＋攻擊」——攻擊在最右邊，宣戰還沒完成時是灰的。
+        # 曾把「取消宣戰」當攻擊按下去。→ 動作鈕一律是那一排「最右邊」的按鈕；最右邊是灰的＝還不能打（wait）。
+        row = [("red", b) for b in reds] + [("yellow", b) for b in yellows] + [("blue", b) for b in blues]
+        if row:
+            ys = [(b[1] + b[3]) / 2 for _, b in row]
+            hs = [b[3] - b[1] + 1 for _, b in row]
+            a = sub.astype(np.int16)
+            grey = ((a.min(2) >= 115) & (a.max(2) <= 190) & ((a.max(2) - a.min(2)) <= 14))
+            for b in _blobs(grey, 70, 25):
+                cy = (b[1] + b[3]) / 2
+                if any(abs(cy - y) <= 15 for y in ys) and min(abs((b[3] - b[1] + 1) - h) for h in hs) <= 15:
+                    row.append(("grey", b))
         pick = None
-        if reds:
-            button, pick = "red", max(reds, key=lambda b: b[4])
-        elif len(yellows) >= 2:
-            # 自己聯盟的城：查看（藍）＋駐守（黃）＋捐獻（黃）。保護期的敵城只有查看＋宣戰一顆黃鈕。
-            button, pick = "own", max(yellows, key=lambda b: b[4])
-        elif yellows:
-            button, pick = "yellow", yellows[0]
+        if row:
+            color, right = max(row, key=lambda cb: cb[1][2])
+            if color == "red":
+                button, pick = "red", right
+            elif color == "grey":
+                button, pick = "wait", None
+            elif len(yellows) >= 2:
+                # 自己聯盟的城：查看（藍）＋駐守（黃）＋捐獻（黃）。保護期的敵城只有查看＋宣戰一顆黃鈕。
+                button, pick = "own", max(yellows, key=lambda b: b[4])
+            elif color == "yellow":
+                button, pick = "yellow", right
         if pick is not None:
             x0, y0, x1, y1, _ = pick
             bxy = (bx0 + (x0 + x1) // 2, by0 + (y0 + y1) // 2)

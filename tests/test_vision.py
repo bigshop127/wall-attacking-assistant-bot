@@ -267,5 +267,20 @@ class MailWindow(unittest.TestCase):
         self.assertFalse(95 <= x <= 355 and 420 <= y <= 570)
 
 
+class DeclaredByUs(unittest.TestCase):
+    """12/07：我們聯盟宣戰的關口有「取消宣戰」紅鈕，曾被當成攻擊按下去。"""
+
+    def test_pending_declaration_waits(self):
+        p = V.find_castle_panel(load("gate_zh_declared_pending_1207"))
+        self.assertEqual(p.button, "wait")
+        self.assertIsNone(p.button_xy)
+        self.assertFalse(p.attackable)
+
+    def test_attack_is_rightmost_not_cancel(self):
+        p = V.find_castle_panel(load("gate_zh_declared_attack_1207"))
+        self.assertEqual(p.button, "red")
+        self.assertGreater(p.button_xy[0], 940)          # 攻擊 (982,503)；取消宣戰在 (850,503)
+
+
 if __name__ == "__main__":
     unittest.main()
