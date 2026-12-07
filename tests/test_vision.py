@@ -226,5 +226,32 @@ class BeamTest(unittest.TestCase):
         img[:, :700] = (70, 90, 70)
         self.assertFalse(V.wall_broken_beams(img))
 
+
+class CardsOverlay(unittest.TestCase):
+    """12/07 實機：進攻視窗／撤軍中小視窗的大卡片會蓋住隊伍欄，曾被看成「待命中」而點到加速。"""
+
+    def test_popup_hides_sidebar(self):
+        img = load("popup_recall_speedup_1207")
+        self.assertTrue(V.cards_overlay_open(img))
+        self.assertIsNone(V.find_attack_dialog(img))
+        self.assertEqual(set(V.team_status(img).values()), {"unknown"})
+
+    def test_dialog_cards_busy(self):
+        d = V.find_attack_dialog(load("dialog_all_busy_1207"))
+        self.assertTrue(all(c["busy"] for c in d.cards.values()))
+        d = V.find_attack_dialog(load("dialog_team1_others_busy_1207"))
+        self.assertEqual(d.selected, 1)
+        self.assertFalse(d.cards[1]["busy"])
+        self.assertTrue(d.cards[2]["busy"] and d.cards[3]["busy"])
+
+    def test_fading_frame_not_trusted(self):
+        st = V.team_status(load("map_fading_1207"))
+        self.assertLess(sum(v != "unknown" for v in st.values()), 2)
+
+    def test_plain_map_not_overlay(self):
+        self.assertFalse(V.cards_overlay_open(load("map_idle")))
+        self.assertFalse(V.cards_overlay_open(load("map_marching")))
+
+
 if __name__ == "__main__":
     unittest.main()

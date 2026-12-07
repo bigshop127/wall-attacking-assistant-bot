@@ -618,8 +618,26 @@ TEAM_STATUS_X = (62, 142)
 TEAM_ROW_H = 44
 
 
+def team_cards_overlay(img: np.ndarray) -> float:
+    """左下「隊伍調整」藍色大按鈕佔多少（0～1）。進攻視窗／「行軍中・撤軍中」小視窗打開時，
+    左邊整欄換成四張大隊伍卡片＋這顆按鈕，會蓋住隊伍欄（12/07 實測：蓋住時 0.87，世界地圖 ≤ 0.03，淡入中 0.05）。"""
+    a = img[632:676, 30:210].astype(np.int16)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    return float(((b > 200) & (g > 150) & (r < 160) & (b - r > 80)).mean())
+
+
+def cards_overlay_open(img: np.ndarray) -> bool:
+    """左邊是大隊伍卡片（進攻視窗或「行軍中／撤軍中＋加速」小視窗開著）。"""
+    return team_cards_overlay(img) >= 0.3
+
+
 def team_status(img: np.ndarray) -> Dict[int, str]:
-    """每隊 'busy'（行軍中：紅色交叉劍／紅字）或 'idle'（駐防、待命）；那一列看起來不像隊伍欄就 'unknown'。"""
+    """每隊 'busy'（行軍中：紅色交叉劍／紅字）或 'idle'（駐防、待命）；那一列看起來不像隊伍欄就 'unknown'。
+
+    左邊被大隊伍卡片蓋住（或正在淡入）時一律 'unknown'：卡片上的白字會被當成「待命中」，
+    12/07 因此把撤軍中的第 1 隊當空閒、在「撤軍中」小視窗上點到了加速。"""
+    if team_cards_overlay(img) >= 0.04:
+        return {t: "unknown" for t in TEAM_ROWS}
     out: Dict[int, str] = {}
     red_all, _, _ = _color_masks(img)
     for team, y in TEAM_ROWS.items():
@@ -635,5 +653,5 @@ def team_status(img: np.ndarray) -> Dict[int, str]:
     return out
 
 
-__all__ = ["read_top_coords", "find_any_panel", "close_point", "find_castle_panel", "find_attack_dialog", "dialog_cards", "team_status",
+__all__ = ["read_top_coords", "find_any_panel", "close_point", "find_castle_panel", "find_attack_dialog", "dialog_cards", "team_status", "team_cards_overlay", "cards_overlay_open",
            "CastlePanel", "AttackDialog", "DIALOG_CARD_CENTERS", "load_png", "best_match", "ncc_map", "components"]

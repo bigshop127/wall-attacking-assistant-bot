@@ -87,6 +87,7 @@ class FakeGame:
         self.ignore_attack = 0       # 接下來幾次按面板攻擊沒反應
         self.march = 0.5             # 出發後隊伍欄顯示「行軍中」幾秒
         self.busy_until = {}
+        self.sidebar_lies = False    # True＝隊伍欄看起來全部空閒（模擬看錯），其實照 busy_until
 
     def is_busy(self, t):
         return self.busy_until.get(t, -1.0) > self.now()
@@ -97,7 +98,7 @@ class FakeGame:
         marching = load("map_marching")
         x0, x1 = V.TEAM_STATUS_X
         for t, y in V.TEAM_ROWS.items():
-            if self.is_busy(t):
+            if self.is_busy(t) and not self.sidebar_lies:
                 img[y:y + V.TEAM_ROW_H, x0:x1] = marching[y:y + V.TEAM_ROW_H, x0:x1]
         return img
 
@@ -116,12 +117,17 @@ class FakeGame:
             return load("city_view")
         if self.state == "dialog" and self.now() - self.dialog_at < self.ready_after:
             return self.sidebar(render_coords(no_beams(load("map_idle")), self.camera))   # 視窗還在淡入（還看不出來）
+        if self.state == "popup":
+            return load("popup_recall_speedup_1207")
         if self.state == "dialog":
             img = load("dialog_team1")
             col = img[52:142, 224:236].copy()           # 第 1 隊卡片的亮白右框
             plain = img[197:287, 224:236].copy()        # 第 2 隊（沒選）的右框
+            swords = load("dialog_all_busy_1207")       # 行軍中的卡片右上有紅色交叉劍
             for t, top in V.DIALOG_CARD_TOPS.items():
                 img[top + 30:top + 120, 224:236] = col if t == self.selected else plain
+                if self.is_busy(t):
+                    img[top:top + 40, 190:224] = swords[top:top + 40, 190:224]
             return img
         raise AssertionError(self.state)
 
@@ -182,19 +188,34 @@ class FakeGame:
                     return
                 self.state = "dialog"
                 self.dialog_at = self.now()
-                # 遊戲預選編號最小的空閒隊伍（都在忙就第 1 隊）
+                # 遊戲預選編號最小的空閒隊伍；都在忙就跳出第 1 隊的「行軍中／撤軍中」小視窗（上面有加速）
                 self.selected = next((t for t in (1, 2, 3, 4) if not self.is_busy(t)), 1)
+                if all(self.is_busy(t) for t in (1, 2, 3, 4)):
+                    self.state = "popup"
             else:
+                self.state = "map"
+        elif self.state == "popup":
+            if 290 <= x <= 770 and 55 <= y <= 315:
+                if 330 <= x <= 720 and 225 <= y <= 300:
+                    self.forbidden.append(("speedup_or_recall", p))   # 加速／立即召回
+                return
+            if x > 240:
                 self.state = "map"
         elif self.state == "dialog":
             for t, c in V.DIALOG_CARD_CENTERS.items():
                 if near(p, c, 40):
-                    if self.cards_work:
+                    if self.is_busy(t):
+                        self.selected = t
+                        self.state = "popup"     # 點行軍中的卡片也會跳小視窗
+                    elif self.cards_work:
                         self.selected = t
                     return
             if near(p, (622, 252), 40):
                 if self.now() - self.dialog_at < self.ready_after:
                     return                   # 視窗還在淡入，點了沒反應
+                if self.is_busy(self.selected):
+                    self.state = "popup"
+                    return
                 self.sent.append(self.selected)
                 self.busy_until[self.selected] = self.now() + self.march
                 self.state = "map"
@@ -344,47 +365,48 @@ class AttackFlow(unittest.TestCase):
         h.run()
         return shots
 
-    def test_fast_send_after_each_team_learned(self):
-        """每隊慢速出兵一次記下進攻鈕位置，之後快速出兵：輪轉不變、每次截圖變少。"""
+    def test_sidebar_misread_never_touches_speedup(self):
+        """12/07：隊伍欄看起來空閒、其實四隊都在行軍 → 按攻擊跳出「撤軍中＋加速」小視窗：只點外面關掉，絕不點加速。"""
+        game = FakeGame()
+        game.sidebar_lies = True
+        game.busy_until = {t: 1e9 for t in (1, 2, 3, 4)}
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        for _ in range(6):
+            r = h.bot.attack_once()
+            self.assertIn(r, ("busy", "retry", "settle"))
+        self.assertEqual(game.sent, [])
+        self.assertEqual(game.forbidden, [])
+        self.assertIn(B.CLOSE_DIALOG, game.taps)
+
+    def test_popup_on_screen_is_closed_from_outside(self):
+        """畫面上已經是「撤軍中＋加速」小視窗（例如上一張留下來的）：點右邊地圖關掉，不碰視窗裡的按鈕。"""
+        game = FakeGame()
+        game.state = "popup"
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        img, coords = h.bot.ensure_map()
+        self.assertEqual(coords, (864, 119))
+        self.assertEqual(game.taps, [B.CLOSE_DIALOG])
+        self.assertEqual(game.forbidden, [])
+
+    def test_stale_fading_frame_is_not_trusted(self):
+        """出兵後介面淡入那張（隊伍欄只看得到一兩個字）不拿來判斷、也不在這時點格子：再截一張。"""
         game = FakeGame()
         h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
-        shots = self._run_until(game, h, 8)
-        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2, 3, 4])
-        self.assertEqual(game.forbidden, [])
-        self.assertEqual(set(h.bot.go_xy), {1, 2, 3, 4})
-        self.assertGreaterEqual(h.bot.fast_sends, 3)   # 第 8 次出兵時就停了，可能來不及記
-        per = [shots.count(k) for k in range(8)]
-        self.assertLess(max(per[5:8]), min(per[1:4]))     # 快速出兵比慢速少截圖
-        self.assertTrue(any("快速" in m or "(fast)" in m for m in h.logs))
+        h.bot._last_img = render_coords(load("map_fading_1207"), (864, 119))
+        self.assertEqual(h.bot.attack_once(), "settle")
+        self.assertNotIn(B.TILE_TAP, game.taps)
 
-    def test_fast_send_too_early_waits_longer(self):
-        """視窗還在淡入時點進攻沒反應：這次照畫面慢慢出兵，之後等久一點；不會重複出兵。"""
+    def test_returning_team_not_sent_until_back(self):
+        """隊伍欄有倒數（行軍中）就不派；回來（待命中）立刻派，沒有點到加速。"""
         game = FakeGame()
-        game.ready_after = 0.6
+        game.busy_until = {1: 3.0, 2: 1e9, 3: 1e9, 4: 1e9}
         h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
-        self._run_until(game, h, 10)
-        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2, 3, 4, 1, 2])
+        self.assertEqual(h.bot.attack_once(), "busy")
+        self.assertNotIn(B.TILE_TAP, game.taps)
+        h.t = 3.5
+        self.assertEqual(h.bot.attack_once(), "sent")
+        self.assertEqual(game.sent, [1])
         self.assertEqual(game.forbidden, [])
-        self.assertGreaterEqual(h.bot.dialog_wait, 0.6)
-        self.assertGreater(h.bot.fast_sends, 0)
-
-    def test_fast_send_gives_up_after_repeated_misses(self):
-        """快速出兵時攻擊一直沒按到（面板還在）：關掉重來，連 3 次就改回慢速，照樣出兵。"""
-        game = FakeGame()
-        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
-        orig = game.tap
-
-        def tap(x, y):
-            orig(x, y)
-            if len(game.sent) == 4 and h.bot.fast_fails == 0 and not getattr(game, "_armed", False):
-                game._armed = True
-                game.ignore_attack = 3
-        game.tap = tap
-        self._run_until(game, h, 6)
-        self.assertEqual(game.sent, [1, 2, 3, 4, 1, 2])
-        self.assertEqual(game.forbidden, [])
-        self.assertGreaterEqual(h.bot.fast_fails, B.FAST_GIVE_UP)
-        self.assertIsNone(h.bot.fast_plan({1: "idle", 2: "idle", 3: "idle", 4: "idle"}))
 
     def test_parse_amount(self):
         self.assertEqual(B.parse_amount("2億"), 200_000_000)
@@ -609,7 +631,7 @@ class MapTargets(unittest.TestCase):
         h.bot.detect_home = lambda: called.append("home") or (866, 118)
         h.bot.find_target = lambda home: called.append("find") or (864, 119)
         h.bot.prepare()
-        self.assertEqual(called, ["home", "find"])
+        self.assertEqual(called, ["find"])        # 12/07：選好地點就不回主城定位，用記住的主城排順序
 
     def test_beams_stop_attacks_without_opening_panel(self):
         """城堡裡冒出光柱（12/04 使用者指定）：一看到就停手等下一輪，不再點面板、不再出兵。"""
