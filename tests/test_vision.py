@@ -141,7 +141,7 @@ class AnyPanel(unittest.TestCase):
                 sx, sy = V.find_any_panel(load(name))
                 cx, cy = V.close_point(sx)
                 self.assertFalse(sx - 355 <= cx <= sx + 90, (name, sx, cx))
-        self.assertEqual(V.close_point(V.find_any_panel(load("other_city"))[0]), (250, 450))
+        self.assertEqual(V.close_point(V.find_any_panel(load("other_city"))[0]), V.CLOSE_POINT_LEFT)
 
 
 class AttackDialog(unittest.TestCase):
@@ -251,6 +251,20 @@ class CardsOverlay(unittest.TestCase):
     def test_plain_map_not_overlay(self):
         self.assertFalse(V.cards_overlay_open(load("map_idle")))
         self.assertFalse(V.cards_overlay_open(load("map_marching")))
+
+
+class MailWindow(unittest.TestCase):
+    def test_mail_detected(self):
+        self.assertTrue(V.mail_open(load("mail_battle_report_1207")))
+
+    def test_not_mail(self):
+        for name in ("map_idle", "panel_en_red_left", "dialog_team1", "popup_recall_speedup_1207", "map_fading_1207"):
+            self.assertFalse(V.mail_open(load(name)), name)
+
+    def test_close_point_avoids_report_toast(self):
+        """12/07：關右邊面板點 (250,450) 點到「進攻失敗」戰報小卡 → 打開信件。"""
+        x, y = V.close_point(900)
+        self.assertFalse(95 <= x <= 355 and 420 <= y <= 570)
 
 
 if __name__ == "__main__":

@@ -119,6 +119,8 @@ class FakeGame:
             return self.sidebar(render_coords(no_beams(load("map_idle")), self.camera))   # 視窗還在淡入（還看不出來）
         if self.state == "popup":
             return load("popup_recall_speedup_1207")
+        if self.state == "mail":
+            return load("mail_battle_report_1207")
         if self.state == "dialog":
             img = load("dialog_team1")
             col = img[52:142, 224:236].copy()           # 第 1 隊卡片的亮白右框
@@ -193,6 +195,9 @@ class FakeGame:
                 if all(self.is_busy(t) for t in (1, 2, 3, 4)):
                     self.state = "popup"
             else:
+                self.state = "map"
+        elif self.state == "mail":
+            if near(p, V.MAIL_CLOSE, 20):
                 self.state = "map"
         elif self.state == "popup":
             if 290 <= x <= 770 and 55 <= y <= 315:
@@ -387,6 +392,15 @@ class AttackFlow(unittest.TestCase):
         self.assertEqual(coords, (864, 119))
         self.assertEqual(game.taps, [B.CLOSE_DIALOG])
         self.assertEqual(game.forbidden, [])
+
+    def test_mail_window_closed_with_x(self):
+        """戰鬥信件開著：按右上角 X 關掉，回到地圖繼續（不停下來）。"""
+        game = FakeGame()
+        game.state = "mail"
+        h = Harness(game, B.Settings(target=(864, 119), auto_target=False))
+        img, coords = h.bot.ensure_map()
+        self.assertEqual(coords, (864, 119))
+        self.assertEqual(game.taps, [V.MAIL_CLOSE])
 
     def test_stale_fading_frame_is_not_trusted(self):
         """出兵後介面淡入那張（隊伍欄只看得到一兩個字）不拿來判斷、也不在這時點格子：再截一張。"""

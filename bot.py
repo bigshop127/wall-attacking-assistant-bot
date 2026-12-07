@@ -42,7 +42,7 @@ INPUT_OK = (1196, 668)           # Android 輸入列右邊的「確定／OK」
 JUMP_PIN = (711, 27)             # 座標列右邊的定位圖示＝跳過去
 HOME_BUTTON = (58, 660)          # 左下角主城鈕：在世界地圖上按＝鏡頭飛回主城；鏡頭已在主城上再按＝進城
 CLOSE_LEFT_PANEL = (1000, 300)   # 面板在左邊時點這裡關（面板外面）
-CLOSE_RIGHT_PANEL = (250, 450)   # 面板在右邊／中間時點這裡關
+CLOSE_RIGHT_PANEL = V.CLOSE_POINT_LEFT   # 面板在右邊／中間時點左邊關（避開「進攻失敗」戰報小卡）
 CLOSE_DIALOG = (1000, 400)       # 進攻視窗外面
 KEY_MOVE_END, KEY_DEL = 123, 67
 PROBE_WAIT = 3.5
@@ -219,6 +219,12 @@ class Bot:
         for attempt in range(8):
             img = first if (attempt == 0 and first is not None) else self.shot()
             if self.close_any_panel(img):
+                continue
+            if V.mail_open(img):
+                # 戰鬥信件（點到戰報小卡會打開）：按右上角 X 關掉，繼續打
+                self.log(tr("關掉戰鬥信件", "Closing the battle report mail"))
+                self.tap(V.MAIL_CLOSE)
+                self.sleep(0.8)
                 continue
             if V.input_box_open(img):
                 self.tap(INPUT_OK)

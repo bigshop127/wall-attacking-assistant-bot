@@ -286,9 +286,23 @@ def find_any_panel(img: np.ndarray) -> Optional[Tuple[int, int]]:
     return x, y
 
 
+CLOSE_POINT_LEFT = (300, 385)     # 面板偏右時點這裡。12/07：原本 (250,450) 會點到左邊「進攻失敗」戰報小卡（x 95–355、y 425–570）→ 打開戰鬥信件
+CLOSE_POINT_RIGHT = (1000, 300)
+
+
 def close_point(star_x: int) -> Tuple[int, int]:
     """關面板要點的地方（面板外面的地圖）：面板偏右就點左邊，偏左就點右邊。"""
-    return (250, 450) if star_x - 355 > 380 else (1000, 300)
+    return CLOSE_POINT_LEFT if star_x - 355 > 380 else CLOSE_POINT_RIGHT
+
+
+MAIL_CLOSE = (1238, 80)           # 信件視窗右上角的白色 X
+
+
+def mail_open(img: np.ndarray) -> bool:
+    """信件（戰鬥報告）視窗開著：右邊內文是米色、右上角有白色 X（12/07 點到戰報小卡打開過）。"""
+    body = img[560:600, 540:760].reshape(-1, 3).astype(np.int16).mean(0)
+    x = (img[65:95, 1225:1255].min(2) > 230).mean()
+    return bool(body[0] > 225 and body[1] > 205 and body[2] > 185 and x >= 0.15)
 
 
 # ------------------------------------------------------------------ 城堡面板
@@ -653,5 +667,5 @@ def team_status(img: np.ndarray) -> Dict[int, str]:
     return out
 
 
-__all__ = ["read_top_coords", "find_any_panel", "close_point", "find_castle_panel", "find_attack_dialog", "dialog_cards", "team_status", "team_cards_overlay", "cards_overlay_open",
+__all__ = ["read_top_coords", "find_any_panel", "close_point", "find_castle_panel", "find_attack_dialog", "dialog_cards", "team_status", "team_cards_overlay", "cards_overlay_open", "mail_open", "MAIL_CLOSE",
            "CastlePanel", "AttackDialog", "DIALOG_CARD_CENTERS", "load_png", "best_match", "ncc_map", "components"]
