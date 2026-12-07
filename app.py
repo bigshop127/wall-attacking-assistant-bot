@@ -28,7 +28,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
@@ -190,11 +190,18 @@ class App:
         W["stop_at_hint"] = ttk.Label(tg, foreground="#666")
         W["stop_at_hint"].grid(row=6, column=2, sticky="w", padx=8, pady=(2, 6))
 
-        lay = ttk.LabelFrame(self.root)
-        lay.pack(fill="x", **pad)
-        W["layout"] = lay
+        # 12/07 使用者：城堡示意圖做成收合的，點開才顯示（預設收起；標題那行照樣看得到目前要打哪裡）
+        lw = ttk.Frame(self.root)
+        lw.pack(fill="x", **pad)
+        lhead = ttk.Frame(lw)
+        lhead.pack(fill="x")
+        W["layout_toggle"] = ttk.Button(lhead, command=self.toggle_layout)
+        W["layout_toggle"].pack(side="left")
         self.layout_title = tk.StringVar()
-        ttk.Label(lay, textvariable=self.layout_title, font=("Microsoft JhengHei UI", 10, "bold")).pack(anchor="w", padx=6)
+        ttk.Label(lhead, textvariable=self.layout_title, font=("Microsoft JhengHei UI", 10, "bold")).pack(side="left", padx=8)
+        lay = ttk.LabelFrame(lw)
+        W["layout"] = lay
+        self.layout_open = False
         self.canvas = tk.Canvas(lay, width=LAYOUT_PX, height=LAYOUT_PX, bg="#e9efe6", highlightthickness=0)
         self.canvas.pack(side="left", padx=6, pady=4)
         self.canvas.bind("<Button-1>", self.on_layout_click)
@@ -225,6 +232,19 @@ class App:
         self.logbox.configure(yscrollcommand=sb.set)
         self.logbox.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+
+    def toggle_layout(self) -> None:
+        self.layout_open = not self.layout_open
+        if self.layout_open:
+            self.widgets["layout"].pack(fill="x", pady=(4, 0))
+        else:
+            self.widgets["layout"].pack_forget()
+        self.retext_layout_toggle()
+
+    def retext_layout_toggle(self) -> None:
+        self.widgets["layout_toggle"].configure(
+            text=tr("▼ 城堡示意圖（點此收起）", "▼ Castle layout (hide)") if self.layout_open
+            else tr("▶ 城堡示意圖（點此展開）", "▶ Castle layout (show)"))
 
     def build_macro(self, pad) -> None:
         W = self.widgets
@@ -295,6 +315,7 @@ class App:
         W["stop_at_lbl"].configure(text=tr("耐久度剩多少就停手", "Stop when durability is at or below"))
         W["stop_at_hint"].configure(text=tr("例：2億、5000萬；0＝打到破為止", "e.g. 200M, 1.5B; 0 = until it breaks"))
         W["layout"].configure(text=tr("城堡示意圖", "Castle layout"))
+        self.retext_layout_toggle()
         W["layout_hint"].configure(text=tr(
             "中間 4×4 是城堡：外圈 12 格是城牆、中間 4 格是守軍（第二階段）；外面一圈是 12 個領地（主城 2×2）。\n\n"
             "• 點領地＝你的主城在這裡，自動選最近的城牆格\n• 點城牆格＝直接指定打這格\n\n"
@@ -318,11 +339,14 @@ class App:
         W["m_minutes"].configure(text=tr("播幾分鐘（0＝不限）", "Minutes (0 = no limit)"))
         W["play"].configure(text=tr("▶ 重播腳本", "▶ Play script"))
         W["play_hint"].configure(text=tr(
-            "按「開始錄製」後到模擬器裡操作一輪，再按「停止錄製」。重播時每一下前都會先看畫面：跳出有「加速」的小視窗或戰鬥信件就關掉、這一下不點。"
-            "耐久度到上面的停手線（或 0）、按停止／F8 就停。",
-            "Press Record, do one round in the emulator, then Stop recording. During playback the screen is checked before "
-            "every tap: a popup with Speed Up or a battle report is closed and that tap is skipped. Stops at the durability "
-            "limit above (or 0), or with Stop / F8."))
+            "按「開始錄製」後到模擬器裡操作一輪，再按「停止錄製」。重播只點你錄的位置，不會自己點別的地方："
+            "錄的時候是面板／進攻視窗才點的那幾下，會等畫面出現才點（等不到就跳過）；面板上只點紅色攻擊；"
+            "有「加速」的小視窗或戰鬥信件開著時，會點到它的那幾下跳過。"
+            "每次要按攻擊前讀耐久度，到上面的停手線（或 0）就自動暫停；按停止／F8 也會停。",
+            "Press Record, do one round in the emulator, then Stop recording. Playback only taps where you tapped, never "
+            "anywhere else: taps made on a panel/attack window wait for it to appear (skipped if it doesn't); on the panel "
+            "only the red Attack is tapped; taps that would hit a Speed Up popup or a battle report are skipped. "
+            "Durability is read before every Attack and playback pauses at the limit above (or 0); Stop / F8 also stop it."))
         self.show_macro_info()
         W["start"].configure(text=tr("▶ 開始", "▶ Start"))
         W["stop"].configure(text=tr("■ 停止", "■ Stop"))
@@ -407,8 +431,12 @@ class App:
         c.delete("all")
         place, lay = self.current_layout()
         if lay is None:
-            self.layout_title.set(tr("還不知道要打哪座城：先按「選擇目標」，或按開始讓它自動找一次。",
-                                     "No castle yet: choose a target on the map, or press Start once to find one."))
+            gate = self.layout_place()
+            if gate is not None and not gate.is_city:
+                self.layout_title.set(tr("目前目標是關口，沒有城堡示意圖", "The target is a checkpoint: no castle layout"))
+            else:
+                self.layout_title.set(tr("還不知道要打哪座城：先按「選擇目標」，或按開始讓它自動找一次。",
+                                         "No castle yet: choose a target on the map, or press Start once to find one."))
             return
         self.layout_title.set(place.describe())
         cell = LAYOUT_PX / SL.GRID
@@ -691,8 +719,12 @@ class App:
             return
         taps = sum(a.kind == "tap" for a in m.actions)
         swipes = len(m.actions) - taps
-        self.v_minfo.set(tr(f"{taps} 下點擊、{swipes} 次滑動，錄的時候一輪 {m.length:.1f} 秒",
-                            f"{taps} taps, {swipes} swipes, {m.length:.1f}s per round as recorded"))
+        waits = sum(a.expect != "any" for a in m.actions)
+        info = tr(f"{taps} 下點擊、{swipes} 次滑動，錄的時候一輪 {m.length:.1f} 秒；{waits} 下會先等面板／進攻視窗出現",
+                  f"{taps} taps, {swipes} swipes, {m.length:.1f}s per round as recorded; {waits} wait for the panel/attack window")
+        if waits == 0:
+            info += tr("（舊版錄的沒有記畫面，建議重錄一份）", " (recorded by an older version without screens: re-record it)")
+        self.v_minfo.set(info)
 
     def set_busy_ui(self, busy: bool, recording: bool = False) -> None:
         W = self.widgets
@@ -715,7 +747,7 @@ class App:
             dev = self.make_device()
             serial = dev._resolve()
             dev_path, mx, my = M.touch_info(dev._path(), serial)
-            self.recorder = M.Recorder(dev._path(), serial, dev_path, mx, my)
+            self.recorder = M.Recorder(dev._path(), serial, dev_path, mx, my, screen=dev)
         except (AdbError, OSError, subprocess.SubprocessError) as e:
             messagebox.showerror(tr("攻城牆輔助器", "Wall-Attacking Assistant"),
                                  adb_message(e) if isinstance(e, AdbError) else str(e))

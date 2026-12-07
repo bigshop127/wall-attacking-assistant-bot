@@ -61,10 +61,19 @@
    - 按 **「🗺 選擇目標…」** 打開地圖：城市是圓點、關口是菱形，顏色看等級（綠 15、藍 16、紫 17、紅 18），★ 是你的主城。
      上面可以分別關掉「城市」「關口」圖層；右邊「城市」「關口」兩個分頁可以搜尋（中文、英文名或座標）、看離主城幾格。
      點一下選取（橘色圈）→ 按「確定」。要改回自動就按「清除」。
-   - **城堡示意圖**（v1.3.0）：中間 4×4 是城堡（外圈 12 格城牆、中間 4 格守軍），外面一圈是 12 個 2×2 領地。
+   - **城堡示意圖**（v1.3.0；v1.7.0 起預設收起，按「▶ 城堡示意圖」展開）：中間 4×4 是城堡（外圈 12 格城牆、中間 4 格守軍），外面一圈是 12 個 2×2 領地。
      點你主城所在的領地＝自動改打離它最近的城牆格；也可以直接點城牆格指定。點過之後按開始就直接打，不會再回主城定位。
 5. 按 **「▶ 開始」**。它會：按左下主城鈕找主城座標 → 一格一格試目標的城牆格，近的先試（通常 10～30 秒）→ 開始打。
 6. 隨時要停：在任何程式裡按 **F8**，或按「■ 停止」。
+
+### 錄製／重播腳本（v1.6.0，v1.7.0 改良）
+不想讓它自己找目標，也可以把你自己的操作錄下來反覆重播：
+1. 按 **「● 開始錄製」**，到模擬器裡照平常打一輪（點城堡／關口 → 攻擊 → 進攻…），再按 **「■ 停止錄製」**。
+2. 按 **「▶ 重播腳本」**。可以選照錄的節奏（幾倍速）或固定間隔、每輪播完等幾秒、播幾輪／幾分鐘。
+- 重播**只點你錄的位置**，不會自己去點別的地方。錄的時候是在面板／進攻視窗上點的那幾下，重播會等畫面出現才點，等不到就跳過那一下。
+- 面板上只點紅色「攻擊」：宣戰、取消宣戰、駐守、別人主城的攻擊都不點；有「加速」的小視窗或戰鬥信件開著時，會點到它的那幾下跳過（開太久就暫停）。
+- 每次要按攻擊前會讀耐久度，到上面設定的 **「耐久度剩多少就停手」**（或 0）就自動暫停。
+- v1.6.0 錄的舊腳本沒有記畫面，建議重錄一份。
 
 ### 設定說明
 | 項目 | 說明 |
@@ -152,10 +161,19 @@ No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
    - Click **🗺 Choose target…** to open the map: cities are dots, checkpoints are diamonds, colour = level (green 15, blue 16, purple 17, red 18), ★ = your city.
      Turn the "cities" and "checkpoints" layers on/off at the top; the "Cities" and "Checkpoints" tabs on the right are searchable (English/Chinese name or coordinates) and show the distance from your city.
      Click one (orange ring) → **OK**. **Clear** switches back to automatic.
-   - **Castle layout** (v1.3.0): the 4x4 in the middle is the castle (12 wall tiles, 4 garrison tiles); around it are 12 2x2 territory slots.
+   - **Castle layout** (v1.3.0; collapsed since v1.7.0, click "▶ Castle layout" to show it): the 4x4 in the middle is the castle (12 wall tiles, 4 garrison tiles); around it are 12 2x2 territory slots.
      Click the slot your city is in to attack the nearest wall tile, or click a wall tile directly. After that, Start attacks straight away without re-locating your city.
 5. Click **▶ Start**. It taps the city button to read your city's position, tries the target's wall tiles nearest-first (usually 10–30 seconds), then starts attacking.
 6. To stop at any time press **F8** in any program, or click **■ Stop**.
+
+### Record / replay a script (v1.6.0, improved in v1.7.0)
+Instead of letting it find the target, you can record your own taps and replay them:
+1. Click **● Record**, do one round in the emulator as usual (tap the castle/checkpoint → Attack → Attack…), then click **■ Stop recording**.
+2. Click **▶ Play script**. Choose the recorded timing (with a speed factor) or a fixed interval, a wait after each round, and a number of rounds/minutes.
+- Playback **only taps where you tapped**, never anywhere else. Taps you made on a panel or the attack window wait for that screen to appear, and are skipped if it doesn't.
+- On the panel only the red Attack is tapped: Declare war, Cancel declaration, Garrison and other players' Attack are never tapped. Taps that would hit a Speed Up popup or a battle report are skipped (playback pauses if it stays open).
+- Durability is read before every Attack; playback pauses at **Stop when durability is at or below** (or 0).
+- Scripts recorded with v1.6.0 have no screen info; re-record them.
 
 ### Settings
 | Setting | Meaning |

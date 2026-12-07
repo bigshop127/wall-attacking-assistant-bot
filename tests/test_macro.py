@@ -124,29 +124,46 @@ class Clock:
         self.t += s
 
 
-class NoWatch(M.DurabilityWatch):
-    def __init__(self, reason=None):
-        self.reason = reason
-        self.durability = None
-
-    def feed(self, img):
-        pass
-
-    def close(self):
-        pass
+def raw(x, y):
+    """1280×720 工作座標 → 觸控原始座標（0～32767）。"""
+    return round(x * 32767 / 1280), round(y * 32767 / 720)
 
 
-def macro3():
-    return M.Macro("t", 32767, 32767, [M.Action(0.0, "tap", 100, 100), M.Action(0.5, "tap", 200, 200),
-                                       M.Action(1.5, "tap", 300, 300)])
+def macro3(expect=("any", "any", "any"), pts=((100, 100), (200, 200), (300, 300))):
+    return M.Macro("t", 32767, 32767, [M.Action(t, "tap", x, y, expect=e)
+                                       for t, (x, y), e in zip((0.0, 0.5, 1.5), pts, expect)])
 
 
-def player(screens, opts, watch=None):
+def player(screens, opts, macro=None, find_panel=None):
     c = Clock()
     dev, pipe = FakeDev(screens), FakePipe(c)
-    p = M.Player(dev, pipe, macro3(), opts, log=lambda s: None, stop_event=threading.Event(),
-                 sleep=c.sleep, now=c.now, watch=watch or NoWatch())
+    p = M.Player(dev, pipe, macro or macro3(), opts, log=lambda s: None, stop_event=threading.Event(),
+                 sleep=c.sleep, now=c.now, find_panel=find_panel)
     return p, dev, pipe, c
+
+
+def one_tap(x, y, expect="any"):
+    rx, ry = raw(x, y)
+    return M.Macro("t", 32767, 32767, [M.Action(0.0, "tap", rx, ry, expect=expect)])
+
+
+def play_once(screens, macro, **kw):
+    p, dev, pipe, c = player(screens, M.PlayOptions(max_rounds=1, **kw), macro)
+    with self_raises() as cm:
+        p.run()
+    return p, dev, pipe, cm
+
+
+class self_raises:
+    """with 區塊裡一定要丟 StopPlay（播完／暫停都是用 StopPlay 結束）。"""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, typ, val, tb):
+        assert typ is M.StopPlay, f"expected StopPlay, got {typ}"
+        self.reason = val.reason
+        return True
 
 
 class Play(unittest.TestCase):
@@ -173,14 +190,38 @@ class Play(unittest.TestCase):
         t = [s[3] for s in pipe.sent]
         self.assertAlmostEqual(t[2] - t[0], 0.6, places=2)
 
-    def test_speedup_popup_is_closed_not_tapped(self):
-        """使用者：絕對禁止點加速。小視窗出現時這一下不點，改點外面關掉。"""
+    def test_taps_exact_recorded_raw_coordinates(self):
+        """12/07 使用者：重播要點在我錄的同一個位置。送出去的就是錄到的原始座標，不換算。"""
+        p, dev, pipe, _ = player(["map_idle"], M.PlayOptions(max_rounds=1))
+        with self.assertRaises(M.StopPlay):
+            p.run()
+        self.assertEqual([(s[1], s[2]) for s in pipe.sent], [(100, 100), (200, 200), (300, 300)])
+
+    def test_speedup_popup_skips_without_tapping_elsewhere(self):
+        """使用者：絕對禁止點加速，也不要點到別的地方。小視窗上的那一下不點，也不會改點外面去關它。"""
         p, dev, pipe, _ = player(["map_idle", "popup_recall_speedup_1207", "map_idle"], M.PlayOptions(max_rounds=1))
         with self.assertRaises(M.StopPlay):
             p.run()
         self.assertEqual([s[1] for s in pipe.sent], [100, 300])
-        self.assertEqual(dev.taps, [M.CLOSE_DIALOG])
+        self.assertEqual(dev.taps, [])
         self.assertEqual(p.skipped, 1)
+
+    def test_popup_tap_outside_popup_is_kept(self):
+        """錄的那一下本來就在小視窗外面（右邊地圖）：照點（跟使用者自己點一樣，會順便關掉小視窗）。"""
+        _, dev, pipe, _ = play_once(["popup_recall_speedup_1207"], one_tap(1000, 600))
+        self.assertEqual(len(pipe.sent), 1)
+        self.assertEqual(dev.taps, [])
+        _, _, pipe, _ = play_once(["popup_recall_speedup_1207"], one_tap(630, 260))   # 加速鈕
+        self.assertEqual(pipe.sent, [])
+
+    def test_popup_that_stays_open_pauses(self):
+        m = M.Macro("t", 32767, 32767, [M.Action(0.0, "tap", *raw(630, 260))])
+        p, dev, pipe, c = player(["popup_recall_speedup_1207"], M.PlayOptions(round_wait=5.0), m)
+        with self.assertRaises(M.StopPlay) as cm:
+            p.run()
+        self.assertIn("小視窗", cm.exception.reason)
+        self.assertEqual(pipe.sent, [])
+        self.assertEqual(dev.taps, [])
 
     def test_attack_dialog_is_tapped(self):
         """進攻視窗（大卡片＋進攻鈕）是正常要點的畫面，不能當成小視窗擋掉。"""
@@ -190,19 +231,41 @@ class Play(unittest.TestCase):
         self.assertEqual(len(pipe.sent), 3)
         self.assertEqual(dev.taps, [])
 
-    def test_mail_is_closed(self):
+    def test_mail_is_skipped_not_closed(self):
+        """戰鬥信件：那一下不點，也不自己去按 X（使用者：不要點到其他地方）。"""
         p, dev, pipe, _ = player(["mail_battle_report_1207", "map_idle"], M.PlayOptions(max_rounds=1))
         with self.assertRaises(M.StopPlay):
             p.run()
-        self.assertEqual(dev.taps, [V.MAIL_CLOSE])
+        self.assertEqual(dev.taps, [])
         self.assertEqual(len(pipe.sent), 2)
 
-    def test_durability_stop(self):
-        p, _, pipe, _ = player(["map_idle"], M.PlayOptions(), watch=NoWatch("耐久度到了"))
+    def test_mail_that_stays_open_pauses(self):
+        p, dev, pipe, _ = player(["mail_battle_report_1207"], M.PlayOptions(round_wait=2.0))
         with self.assertRaises(M.StopPlay) as cm:
             p.run()
-        self.assertIn("耐久度", cm.exception.reason)
+        self.assertIn("信件", cm.exception.reason)
         self.assertEqual(pipe.sent, [])
+        self.assertEqual(dev.taps, [])
+
+    def test_waits_for_expected_screen(self):
+        """錄的時候這一下前是進攻視窗：重播先等它出現才點（淡入中的那幾張不點）。"""
+        m = macro3(expect=("any", "dialog", "any"))
+        p, dev, pipe, c = player(["map_idle", "map_fading_1207", "map_fading_1207", "dialog_team1_others_busy_1207"],
+                                 M.PlayOptions(max_rounds=1), m)
+        with self.assertRaises(M.StopPlay):
+            p.run()
+        self.assertEqual(len(pipe.sent), 3)
+        self.assertEqual(p.skipped, 0)
+
+    def test_expected_screen_never_shows_skips(self):
+        """等不到面板／進攻視窗：這一下不點（以前會照點，點到地圖上別的格子）。"""
+        m = macro3(expect=("any", "panel", "dialog"))
+        p, dev, pipe, c = player(["map_idle"], M.PlayOptions(max_rounds=1), m)
+        with self.assertRaises(M.StopPlay):
+            p.run()
+        self.assertEqual([s[1] for s in pipe.sent], [100])
+        self.assertEqual(p.skipped, 2)
+        self.assertEqual(dev.taps, [])
 
     def test_minutes_limit(self):
         p, _, pipe, _ = player(["map_idle"], M.PlayOptions(max_minutes=0.1, round_wait=1.0))
@@ -213,32 +276,129 @@ class Play(unittest.TestCase):
         self.assertGreater(p.rounds, 1)
 
 
-class Watch(unittest.TestCase):
-    class P:
-        def __init__(self, d, zero=False):
-            self.durability, self.wall_down, self.button, self.kind = d, zero, "red", "gate"
+class PanelTaps(unittest.TestCase):
+    """面板上只准點紅色「攻擊」本身；點面板外面（關面板）照點。"""
 
-    def test_two_low_readings_stop(self):
-        vals = iter([self.P(400_000_000), self.P(290_000_000), self.P(280_000_000)])
-        w = M.DurabilityWatch(300_000_000, lambda s: None, find_panel=lambda img: next(vals))
-        try:
-            w.check(None)
-            w.check(None)
-            self.assertIsNone(w.reason)
-            w.check(None)
-            self.assertIsNotNone(w.reason)
-        finally:
-            w.close()
+    def test_red_attack_is_tapped(self):
+        _, _, pipe, _ = play_once(["gate_zh_declared_attack_1207"], one_tap(985, 500, "panel"))
+        self.assertEqual(len(pipe.sent), 1)
 
-    def test_zero_twice_stops_even_without_limit(self):
-        vals = iter([self.P(0, True), self.P(0, True)])
-        w = M.DurabilityWatch(0, lambda s: None, find_panel=lambda img: next(vals))
-        try:
-            w.check(None)
-            w.check(None)
-            self.assertIsNotNone(w.reason)
-        finally:
-            w.close()
+    def test_cancel_declaration_is_never_tapped(self):
+        _, _, pipe, _ = play_once(["gate_zh_declared_attack_1207"], one_tap(850, 503, "panel"))
+        self.assertEqual(pipe.sent, [])
+
+    def test_tap_outside_panel_is_kept(self):
+        _, _, pipe, _ = play_once(["gate_zh_declared_attack_1207"], one_tap(300, 600))
+        self.assertEqual(len(pipe.sent), 1)
+
+    def test_grey_attack_and_declare_war_are_not_tapped(self):
+        _, _, pipe, _ = play_once(["gate_zh_declared_pending_1207"], one_tap(1010, 450, "panel"))
+        self.assertEqual(pipe.sent, [])
+        _, _, pipe, _ = play_once(["panel_zh_protected"], one_tap(1010, 546, "panel"))
+        self.assertEqual(pipe.sent, [])
+
+    def test_other_players_city_panel_is_not_tapped(self):
+        """別人主城的面板也有紅色 Attack：不是城堡／關口面板，點在面板上的一律不點。"""
+        _, _, pipe, _ = play_once(["other_city"], one_tap(950, 300))
+        self.assertEqual(pipe.sent, [])
+        _, _, pipe, _ = play_once(["other_city"], one_tap(200, 600))
+        self.assertEqual(len(pipe.sent), 1)
+
+
+class DurabilityStop(unittest.TestCase):
+    """12/07 使用者：重播時耐久度到預設的數字就自動暫停。每次要按攻擊前讀面板，連讀兩張確認。"""
+
+    def test_stops_at_limit_before_tapping(self):
+        p, _, pipe, cm = play_once(["gate_zh_declared_attack_1207"], one_tap(985, 500, "panel"), stop_at=2_000_000_000)
+        self.assertEqual(pipe.sent, [])
+        self.assertIn("停手線", cm.reason)
+        self.assertEqual(p.durability, 1_800_000_000)
+
+    def test_above_limit_keeps_playing(self):
+        _, _, pipe, _ = play_once(["gate_zh_declared_attack_1207"], one_tap(985, 500, "panel"), stop_at=300_000_000)
+        self.assertEqual(len(pipe.sent), 1)
+
+    def test_wall_down_stops_even_without_limit(self):
+        _, _, pipe, cm = play_once(["panel_en_wall_down"], one_tap(1011, 521, "panel"))
+        self.assertEqual(pipe.sent, [])
+        self.assertTrue("已破" in cm.reason or "broken" in cm.reason, cm.reason)
+
+    def test_one_misread_does_not_stop(self):
+        """OCR 偶爾少讀一位數：第一張讀到 1.8 億、第二張 18 億 → 不停，照點。"""
+        real = V.find_castle_panel(load("gate_zh_declared_attack_1207"))
+        vals = iter([180_000_000, 1_800_000_000])
+
+        def fake(img):
+            p = V.find_castle_panel(img)
+            if p is not None:
+                p.durability = next(vals)
+            return p
+        p, dev, pipe, c = player(["gate_zh_declared_attack_1207"], M.PlayOptions(max_rounds=1, stop_at=300_000_000),
+                                 one_tap(*real.button_xy, "panel"), find_panel=fake)
+        with self.assertRaises(M.StopPlay) as cm:
+            p.run()
+        self.assertNotIn("停手線", cm.exception.reason)
+        self.assertEqual(len(pipe.sent), 1)
+
+    def test_progress_reports_durability(self):
+        seen = []
+        c = Clock()
+        dev, pipe = FakeDev(["gate_zh_declared_attack_1207"]), FakePipe(c)
+        p = M.Player(dev, pipe, one_tap(985, 500, "panel"), M.PlayOptions(max_rounds=1), log=lambda s: None,
+                     stop_event=threading.Event(), sleep=c.sleep, now=c.now,
+                     on_progress=lambda r, t, d: seen.append((r, t, d)))
+        with self.assertRaises(M.StopPlay):
+            p.run()
+        self.assertEqual(seen, [(1, 1, 1_800_000_000)])
+
+
+class Expectations(unittest.TestCase):
+    def test_assign_from_frames(self):
+        acts = [M.Action(0.0, "tap", 1, 1, dur=0.08), M.Action(0.6, "tap", 1, 1, dur=0.08),
+                M.Action(1.2, "tap", 1, 1, dur=0.08), M.Action(1.5, "tap", 1, 1, dur=0.08)]
+        press = [10.0, 10.6, 11.2, 11.5]
+        frames = [(9.5, "map"), (10.1, "panel"),            # 10.1 太靠近第 1 下（殘影）不算
+                  (10.4, "panel"),                          # 第 2 下前 → panel
+                  (10.9, "dialog"),                         # 第 3 下前 → dialog
+                  (11.35, "dialog")]                        # 第 4 下：上一下 11.2 放開後 0.2 秒內，不算 → any
+        M.assign_expectations(acts, press, frames)
+        self.assertEqual([a.expect for a in acts], ["any", "panel", "dialog", "any"])
+
+    def test_clock_offset_uses_least_delayed_line(self):
+        lines = [(105.30, ev(100.0, "SYN_REPORT")), (105.31, ev(100.2, "SYN_REPORT")), (105.9, ev(100.5, "SYN_REPORT"))]
+        self.assertAlmostEqual(M.clock_offset(lines), 5.11, places=3)
+
+    def test_expect_survives_save_load(self):
+        import tempfile
+        m = macro3(expect=("any", "panel", "dialog"))
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.json")
+            m.save(path)
+            self.assertEqual([a.expect for a in M.Macro.load(path).actions], ["any", "panel", "dialog"])
+
+    def test_old_macro_without_expect_loads(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "old.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"name": "old", "max_x": 32767, "max_y": 32767,
+                           "actions": [{"t": 0, "kind": "tap", "x": 1, "y": 2, "x2": 0, "y2": 0, "dur": 0.1, "path": []}]}, f)
+            self.assertEqual(M.Macro.load(path).actions[0].expect, "any")
+
+    def test_parse_sets_origin(self):
+        lines = touch(50.0, [(50.0, 1000, 1000)], 50.08) + touch(50.5, [(50.5, 2000, 2000)], 50.6)
+        m = M.parse_getevent(lines)
+        self.assertAlmostEqual(m.origin, 50.0)
+        self.assertEqual(len(m.actions), 2)
+
+    def test_screen_states(self):
+        self.assertEqual(M.screen_state(load("map_idle")), "map")
+        self.assertEqual(M.screen_state(load("gate_zh_declared_attack_1207")), "panel")
+        self.assertEqual(M.screen_state(load("dialog_team1")), "dialog")
+        self.assertEqual(M.screen_state(load("popup_recall_speedup_1207")), "popup")
+        self.assertEqual(M.screen_state(load("mail_battle_report_1207")), "mail")
+        self.assertEqual(M.screen_state(load("panel_zh_protected")), "panel")     # 不能被當成進攻視窗
 
 
 if __name__ == "__main__":
