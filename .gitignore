@@ -8,3 +8,4 @@ debug/
 dist/
 _build_lang.py
 dev_samples/
+macros/

@@ -3,6 +3,7 @@
   ▶ 開始   自動找主城 → 找目標格（在地圖上選的城市／關口，沒選就找離主城最近的城堡）→ 有空閒的隊伍就出兵；
            城牆破了（第二階段）或保護期就等下一輪
   🗺 選擇目標  開極北之地全圖，城市／關口分開，點一下選要打哪一個
+  ● 錄製／▶ 重播腳本  自己在模擬器裡操作一次錄下來，之後反覆照播（12/07）
   ■ 停止   或按 F8（不用切到這個視窗）
 設定、記錄都放在程式旁邊：config.json、app_log.txt、debug\\（看不懂的畫面截圖）。
 """
@@ -12,6 +13,7 @@ import ctypes
 import json
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -26,7 +28,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
@@ -93,6 +95,16 @@ class App:
         self.v_state = tk.StringVar()
         self.v_stats = tk.StringVar()
         self.v_place = tk.StringVar()
+        mc = self.cfg.get("macro") or {}
+        self.v_macro = tk.StringVar(value=mc.get("name", ""))
+        self.v_mmode = tk.StringVar(value=mc.get("mode", "recorded"))
+        self.v_mspeed = tk.StringVar(value=str(mc.get("speed", 1.0)))
+        self.v_minterval = tk.StringVar(value=str(mc.get("interval", 0.4)))
+        self.v_mwait = tk.StringVar(value=str(mc.get("round_wait", 0)))
+        self.v_mrounds = tk.StringVar(value=str(mc.get("rounds", 0)))
+        self.v_mminutes = tk.StringVar(value=str(mc.get("minutes", 0)))
+        self.v_minfo = tk.StringVar()
+        self.recorder = None
         self.realm = None
         try:
             import places
@@ -190,6 +202,8 @@ class App:
         W["layout_hint"].pack(side="left", anchor="n", padx=6, pady=6)
         self._bot = None
 
+        self.build_macro(pad)
+
         run = ttk.Frame(self.root)
         run.pack(fill="x", **pad)
         W["start"] = ttk.Button(run, command=self.start)
@@ -211,6 +225,50 @@ class App:
         self.logbox.configure(yscrollcommand=sb.set)
         self.logbox.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+
+    def build_macro(self, pad) -> None:
+        W = self.widgets
+        mf = ttk.LabelFrame(self.root)
+        mf.pack(fill="x", **pad)
+        W["macro"] = mf
+        r0 = ttk.Frame(mf)
+        r0.grid(row=0, column=0, columnspan=6, sticky="w", padx=6, pady=(4, 2))
+        W["rec"] = ttk.Button(r0, command=self.start_record)
+        W["rec"].pack(side="left")
+        W["rec_stop"] = ttk.Button(r0, command=self.stop_record, state="disabled")
+        W["rec_stop"].pack(side="left", padx=6)
+        W["macro_lbl"] = ttk.Label(r0)
+        W["macro_lbl"].pack(side="left", padx=(10, 2))
+        W["macro_box"] = ttk.Combobox(r0, textvariable=self.v_macro, width=16, state="readonly")
+        W["macro_box"].pack(side="left")
+        W["macro_box"].bind("<<ComboboxSelected>>", lambda e: self.show_macro_info())
+        ttk.Label(mf, textvariable=self.v_minfo, foreground="#555").grid(row=1, column=0, columnspan=6, sticky="w", padx=6)
+        W["m_rec"] = ttk.Radiobutton(mf, variable=self.v_mmode, value="recorded")
+        W["m_rec"].grid(row=2, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(mf, textvariable=self.v_mspeed, width=5).grid(row=2, column=1, sticky="w")
+        W["m_speed_unit"] = ttk.Label(mf)
+        W["m_speed_unit"].grid(row=2, column=2, sticky="w")
+        W["m_fix"] = ttk.Radiobutton(mf, variable=self.v_mmode, value="fixed")
+        W["m_fix"].grid(row=2, column=3, sticky="w", padx=(12, 0))
+        ttk.Entry(mf, textvariable=self.v_minterval, width=5).grid(row=2, column=4, sticky="w")
+        W["m_int_unit"] = ttk.Label(mf)
+        W["m_int_unit"].grid(row=2, column=5, sticky="w")
+        W["m_wait"] = ttk.Label(mf)
+        W["m_wait"].grid(row=3, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(mf, textvariable=self.v_mwait, width=5).grid(row=3, column=1, sticky="w")
+        W["m_rounds"] = ttk.Label(mf)
+        W["m_rounds"].grid(row=4, column=0, sticky="w", padx=6, pady=2)
+        ttk.Entry(mf, textvariable=self.v_mrounds, width=5).grid(row=4, column=1, sticky="w")
+        W["m_minutes"] = ttk.Label(mf)
+        W["m_minutes"].grid(row=4, column=3, sticky="w", padx=(12, 0))
+        ttk.Entry(mf, textvariable=self.v_mminutes, width=5).grid(row=4, column=4, sticky="w")
+        r5 = ttk.Frame(mf)
+        r5.grid(row=5, column=0, columnspan=6, sticky="w", padx=6, pady=(2, 6))
+        W["play"] = ttk.Button(r5, command=self.start_play)
+        W["play"].pack(side="left")
+        W["play_hint"] = ttk.Label(r5, foreground="#666", wraplength=420, justify="left")
+        W["play_hint"].pack(side="left", padx=8)
+        self.refresh_macros()
 
     def retext(self) -> None:
         W = self.widgets
@@ -247,6 +305,25 @@ class App:
             "After a click, \"re-check every time\" is turned off, so Start attacks straight away without "
             "re-locating your city. If a tile can't be reached, the next nearest is used."))
         self.draw_layout()
+        W["macro"].configure(text=tr("錄製／重播腳本", "Record / replay a script"))
+        W["rec"].configure(text=tr("● 開始錄製", "● Record"))
+        W["rec_stop"].configure(text=tr("■ 停止錄製", "■ Stop recording"))
+        W["macro_lbl"].configure(text=tr("腳本：", "Script:"))
+        W["m_rec"].configure(text=tr("照錄的節奏，倍速", "Recorded timing, speed ×"))
+        W["m_speed_unit"].configure(text=tr("倍", ""))
+        W["m_fix"].configure(text=tr("固定間隔", "Fixed interval"))
+        W["m_int_unit"].configure(text=tr("秒", "s"))
+        W["m_wait"].configure(text=tr("每輪播完後等（秒）", "Wait after each round (s)"))
+        W["m_rounds"].configure(text=tr("播幾輪（0＝不限）", "Rounds (0 = no limit)"))
+        W["m_minutes"].configure(text=tr("播幾分鐘（0＝不限）", "Minutes (0 = no limit)"))
+        W["play"].configure(text=tr("▶ 重播腳本", "▶ Play script"))
+        W["play_hint"].configure(text=tr(
+            "按「開始錄製」後到模擬器裡操作一輪，再按「停止錄製」。重播時每一下前都會先看畫面：跳出有「加速」的小視窗或戰鬥信件就關掉、這一下不點。"
+            "耐久度到上面的停手線（或 0）、按停止／F8 就停。",
+            "Press Record, do one round in the emulator, then Stop recording. During playback the screen is checked before "
+            "every tap: a popup with Speed Up or a battle report is closed and that tap is skipped. Stops at the durability "
+            "limit above (or 0), or with Stop / F8."))
+        self.show_macro_info()
         W["start"].configure(text=tr("▶ 開始", "▶ Start"))
         W["stop"].configure(text=tr("■ 停止", "■ Stop"))
         W["f8"].configure(text=tr("F8＝緊急停止", "F8 = emergency stop"))
@@ -455,6 +532,8 @@ class App:
                     self.v_state.set(payload.state)
                     self.show_stats(payload)
                     self.draw_layout()
+                elif kind == "macro_stats":
+                    self.v_stats.set(payload)
                 elif kind == "done":
                     self.finish(payload)
                 elif kind == "info":
@@ -551,10 +630,7 @@ class App:
                      stop_at=int(cfg.get("stop_at") or 0),
                      walls={k: [tuple(c) for c in v] for k, v in (self.cfg.get("walls") or {}).items()})
         self.stop_event = threading.Event()
-        self.widgets["start"].configure(state="disabled")
-        self.widgets["stop"].configure(state="normal")
-        self.widgets["pick"].configure(state="disabled")
-        self.widgets["clear"].configure(state="disabled")
+        self.set_busy_ui(True)
         self.v_state.set(tr("啟動中…", "Starting…"))
         self.log(tr("開始", "Start"))
 
@@ -589,6 +665,157 @@ class App:
         self.worker = threading.Thread(target=work, daemon=True)
         self.worker.start()
 
+    # ------------------------------------------------------------ 錄製／重播
+    def macro_path(self, name: str) -> str:
+        import macro as M
+        return os.path.join(M.macros_dir(APP_DIR), name + ".json")
+
+    def refresh_macros(self) -> None:
+        import macro as M
+        names = M.list_macros(APP_DIR)
+        self.widgets["macro_box"].configure(values=names)
+        if self.v_macro.get() not in names:
+            self.v_macro.set(names[0] if names else "")
+        self.show_macro_info()
+
+    def show_macro_info(self) -> None:
+        import macro as M
+        name = self.v_macro.get()
+        if not name:
+            self.v_minfo.set(tr("還沒有腳本：按「開始錄製」錄一份。", "No script yet: press Record to make one."))
+            return
+        try:
+            m = M.Macro.load(self.macro_path(name))
+        except (OSError, ValueError, KeyError, TypeError):
+            self.v_minfo.set(tr("讀不到這份腳本。", "Couldn't read this script."))
+            return
+        taps = sum(a.kind == "tap" for a in m.actions)
+        swipes = len(m.actions) - taps
+        self.v_minfo.set(tr(f"{taps} 下點擊、{swipes} 次滑動，錄的時候一輪 {m.length:.1f} 秒",
+                            f"{taps} taps, {swipes} swipes, {m.length:.1f}s per round as recorded"))
+
+    def set_busy_ui(self, busy: bool, recording: bool = False) -> None:
+        W = self.widgets
+        st = "disabled" if busy else "normal"
+        for k in ("start", "play", "rec", "pick", "clear"):
+            W[k].configure(state=st)
+        if self.realm is None:
+            W["pick"].configure(state="disabled")
+        W["rec_stop"].configure(state="normal" if recording else "disabled")
+        W["stop"].configure(state="normal" if (busy and not recording) else "disabled")
+
+    def start_record(self) -> None:
+        if self.worker is not None or self.recorder is not None:
+            return
+        if self.read_form() is None:
+            return
+        import macro as M
+        from adb_io import AdbError
+        try:
+            dev = self.make_device()
+            serial = dev._resolve()
+            dev_path, mx, my = M.touch_info(dev._path(), serial)
+            self.recorder = M.Recorder(dev._path(), serial, dev_path, mx, my)
+        except (AdbError, OSError, subprocess.SubprocessError) as e:
+            messagebox.showerror(tr("攻城牆輔助器", "Wall-Attacking Assistant"),
+                                 adb_message(e) if isinstance(e, AdbError) else str(e))
+            return
+        self.set_busy_ui(True, recording=True)
+        self.v_state.set(tr("錄製中…到模擬器裡操作，做完按「停止錄製」", "Recording… do it in the emulator, then press Stop recording"))
+        self.log(tr("開始錄製", "Recording started"))
+
+    def stop_record(self) -> None:
+        if self.recorder is None:
+            return
+        rec, self.recorder = self.recorder, None
+        name = time.strftime("%m%d_%H%M%S")
+        m = rec.stop(name)
+        self.set_busy_ui(False)
+        self.v_state.set(tr("待命", "Ready"))
+        if not m.actions:
+            messagebox.showwarning(tr("攻城牆輔助器", "Wall-Attacking Assistant"),
+                                   tr("沒有錄到任何點擊。錄製時要在模擬器視窗裡點。", "Nothing was recorded. Tap inside the emulator while recording."))
+            return
+        m.save(self.macro_path(name))
+        self.v_macro.set(name)
+        self.refresh_macros()
+        self.save_macro_cfg()
+        self.log(tr(f"錄好了：{name}（{len(m.actions)} 下，{m.length:.1f} 秒）",
+                    f"Recorded {name} ({len(m.actions)} actions, {m.length:.1f}s)"))
+
+    def read_macro_form(self):
+        import macro as M
+        try:
+            opts = M.PlayOptions(mode=self.v_mmode.get(), speed=float(self.v_mspeed.get()),
+                                 interval=float(self.v_minterval.get()), round_wait=float(self.v_mwait.get()),
+                                 max_rounds=int(self.v_mrounds.get()), max_minutes=float(self.v_mminutes.get()),
+                                 stop_at=int(self.cfg.get("stop_at") or 0))
+        except ValueError:
+            messagebox.showwarning("", tr("倍速、秒數、輪數、分鐘要填數字。", "Speed, seconds, rounds and minutes must be numbers."))
+            return None
+        if not (0.1 <= opts.speed <= 5) or opts.interval < 0.05 or opts.round_wait < 0 or opts.max_rounds < 0 or opts.max_minutes < 0:
+            messagebox.showwarning("", tr("倍速 0.1～5、間隔至少 0.05 秒，其他不能是負的。",
+                                          "Speed 0.1-5, interval at least 0.05s, nothing negative."))
+            return None
+        return opts
+
+    def save_macro_cfg(self) -> None:
+        self.cfg["macro"] = {"name": self.v_macro.get(), "mode": self.v_mmode.get(), "speed": self.v_mspeed.get(),
+                             "interval": self.v_minterval.get(), "round_wait": self.v_mwait.get(),
+                             "rounds": self.v_mrounds.get(), "minutes": self.v_mminutes.get()}
+        self.persist()
+
+    def start_play(self) -> None:
+        if self.worker is not None or self.recorder is not None:
+            return
+        if self.read_form() is None:
+            return
+        opts = self.read_macro_form()
+        if opts is None:
+            return
+        import macro as M
+        name = self.v_macro.get()
+        try:
+            m = M.Macro.load(self.macro_path(name))
+        except (OSError, ValueError, KeyError, TypeError):
+            messagebox.showwarning("", tr("先錄一份腳本。", "Record a script first."))
+            return
+        self.save_macro_cfg()
+        self.stop_event = threading.Event()
+        self.set_busy_ui(True)
+        self.v_state.set(tr("重播中", "Playing"))
+
+        def work():
+            from adb_io import AdbError
+            result = ("ok", "")
+            pipe = None
+            try:
+                dev = self.make_device()
+                serial = dev._resolve()
+                dev_path, _, _ = M.touch_info(dev._path(), serial)
+                pipe = M.TouchPipe(dev._path(), serial, dev_path)
+
+                def prog(rounds, taps, dur):
+                    d = "?" if dur is None else f"{dur:,}"
+                    self.q.put(("macro_stats", tr(f"已播 {rounds} 輪、點了 {taps} 下　耐久度 {d}",
+                                                  f"Rounds {rounds}, taps {taps}   durability {d}")))
+                M.Player(dev, pipe, m, opts, self.log, self.stop_event, on_progress=prog).run()
+            except M.StopPlay as e:
+                result = ("stop", e.reason)
+            except AdbError as e:
+                result = ("error", adb_message(e))
+            except Exception as e:  # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                result = ("error", f"{type(e).__name__}: {e}")
+            finally:
+                if pipe is not None:
+                    pipe.close()
+                self.q.put(("done", result))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+
     def stop(self) -> None:
         self.stop_event.set()
         self.v_state.set(tr("停止中…", "Stopping…"))
@@ -603,10 +830,7 @@ class App:
         tgt = self.cfg.get("target")
         if tgt:
             self.v_target.set(f"{tgt[0]},{tgt[1]}")
-        self.widgets["start"].configure(state="normal")
-        self.widgets["stop"].configure(state="disabled")
-        self.widgets["pick"].configure(state="normal" if self.realm is not None else "disabled")
-        self.widgets["clear"].configure(state="normal")
+        self.set_busy_ui(False)
         self.retext()
         if kind == "stop":
             self.log(msg)
@@ -622,6 +846,11 @@ class App:
 
     def on_close(self) -> None:
         self.stop_event.set()
+        if self.recorder is not None:
+            try:
+                self.recorder.p.kill()
+            except OSError:
+                pass
         # 執行中直接關視窗：等背景執行緒收尾（它會把主城、目標、記下的城牆格寫回 cfg）再存檔
         if self.worker is not None:
             self.worker.join(timeout=5)
