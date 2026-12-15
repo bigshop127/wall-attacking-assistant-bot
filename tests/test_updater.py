@@ -101,9 +101,16 @@ class CheckTest(unittest.TestCase):
         web = FakeWeb({"releases/latest": rel})
         up = updater.check(cfg(self.d, frozen=True, exe_lang="en"), get=web)
         self.assertEqual((up.mode, up.latest, up.url), ("exe", "v1.3.0", "https://x/en.zip"))
-        self.assertEqual(up.notes, ["- 新功能", "- 修 bug"])
+        self.assertEqual(up.notes, ["新功能", "修 bug"])
         up = updater.check(cfg(self.d, frozen=True, exe_lang="zh"), get=web)
         self.assertEqual(up.url, "https://x/zh.zip")
+
+    def test_release_notes_by_language(self):
+        body = ("## 水果 v1.3.0\n| | |\n|---|---|\n### 這版更新\n- **檢查更新**按鈕\n- 修 `bug`\n\n"
+                "### What's new\n- **Check for updates** button\n- Fix `bug`\n")
+        self.assertEqual(updater.release_notes(body, "zh"), ["檢查更新按鈕", "修 bug"])
+        self.assertEqual(updater.release_notes(body, "en"), ["Check for updates button", "Fix bug"])
+        self.assertEqual(updater.release_notes("just text", "zh"), [])
 
     def test_exe_mode_same_version(self):
         web = FakeWeb({"releases/latest": {"tag_name": "v1.0.0", "assets": []}})

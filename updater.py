@@ -171,12 +171,24 @@ def check(cfg: Config, get: Callable[[str], bytes] = http_get, git: Optional[Cal
         pick = [a for a in zips if a["name"].lower().endswith(want)] or (zips if len(zips) == 1 else [])
         if not pick:
             raise UpdateError(cfg.t(f"新版 {tag} 找不到可以下載的 zip。", f"No downloadable zip in release {tag}."))
-        notes = [s.strip() for s in (rel.get("body") or "").splitlines() if s.strip()][:12]
+        notes = release_notes(rel.get("body") or "", cfg.lang())
         return Update("exe", cfg.version, tag, notes, url=pick[0]["browser_download_url"])
     except UpdateError:
         raise
     except Exception as e:                       # 沒網路、GitHub 擋流量、格式不對…
         raise UpdateError(f"{type(e).__name__}: {e}")
+
+
+def release_notes(body: str, lang: str = "zh") -> List[str]:
+    """Release 說明 → 要顯示的條列項目。說明是「中文條列…### What's new…英文條列」的格式：
+    英文介面取 What's new 後面的，中文取前面的；去掉 markdown 粗體、反引號。"""
+    lines = body.splitlines()
+    cut = next((i for i, ln in enumerate(lines) if re.search(r"what.?s new", ln, re.I)), None)
+    part = lines if cut is None else (lines[cut:] if lang == "en" else lines[:cut])
+    items = [re.sub(r"\*\*|`", "", ln.strip()[2:]).strip() for ln in part if ln.strip()[:2] in ("- ", "* ")]
+    if not items:
+        items = [re.sub(r"\*\*|`", "", ln.strip()[2:]).strip() for ln in lines if ln.strip()[:2] in ("- ", "* ")]
+    return items[:12]
 
 
 # ---------------------------------------------------------------- 安裝
