@@ -101,6 +101,13 @@
 | 別人或自己的主城面板、空地 | 只點面板外面關掉，不按任何按鈕 |
 | 看不懂的畫面 | 停下來，截圖存到 `debug\`，跳視窗告訴你 |
 
+### 更新
+按面板上的 **「檢查更新」**：有新版會列出更新內容，按「是」就自動下載、安裝並重新開啟。你的設定（`config.json`）、錄好的腳本（`macros\`）和紀錄都會保留；被換掉的舊檔會先備份到 `backup\` 資料夾。輔助器執行中不能更新，要先停止。
+- 用 `git clone` 下載的：用 git 更新到 GitHub 最新版（本機改過程式檔就不會自動更新，會告訴你原因）
+- 用 **Download ZIP** 下載的：GitHub 上版本號比較新時，下載最新的原始碼蓋過去
+- **免安裝版（exe）**：有新的 Release 時，下載同語言的 zip 換上新版（v1.8.0 以後的 exe 才有這個按鈕；更早的 exe 要先手動下載一次）
+- 需要網路連到 GitHub。
+
 ### 常見問題
 - **「連不到模擬器」**：BlueStacks 沒開、或 ADB 沒打開（見上面「第一次」）。多開時確認位址對不對。
 - **「讀不到上方座標」**：遊戲要停在世界地圖上（不是城內、不是開著其他視窗）。
@@ -199,6 +206,13 @@ Instead of letting it find the target, you can record your own taps and replay t
 | All ticked teams marching | Wait for one to come back |
 | Another player's city, your own city, empty land | Close it by tapping outside; never presses its buttons |
 | Anything it doesn't recognise | Stops, saves a screenshot in `debug\` and tells you |
+
+### Updating
+Press **“Check for updates”** on the panel. If there is a new version it shows what's new; answer Yes and it downloads, installs and restarts by itself. Your settings (`config.json`), recorded scripts (`macros\`) and logs are kept; any file it replaces is backed up to `backup\` first. Stop the assistant before updating.
+- Downloaded with `git clone`: updates with git to the latest GitHub version (if you changed program files it won't, and tells you why)
+- Downloaded with **Download ZIP**: when GitHub has a newer version number, it downloads the latest source over it
+- **No-install version (exe)**: when there is a new Release, it downloads the zip in the same language (exe builds from v1.8.0 on have the button; older ones need one manual download)
+- Needs an internet connection to GitHub.
 
 ### FAQ
 - **"Can't reach the emulator"**: BlueStacks isn't running or ADB is off (see "First time"). With several instances, check the address.

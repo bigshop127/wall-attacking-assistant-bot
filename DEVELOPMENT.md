@@ -6,6 +6,7 @@
 | 檔案 | 內容 |
 |---|---|
 | `app.py` | tkinter 介面、設定（`config.json`）、記錄（`app_log.txt`）、F8 緊急停止（`GetAsyncKeyState`，不用視窗焦點） |
+| `updater.py` | 面板「檢查更新」（git clone／Download ZIP／exe 自動判斷，下載安裝後重開；exe 版跟最新 Release）；**五個遊戲輔助器共用同一份**，正本在 Stephen-Curry-Assistant，改了要同步；測試 `tests/test_updater.py` |
 | `bot.py` | 主流程：找主城 → 找目標格 → 出兵迴圈 → 等下一輪。只透過 `device.screenshot/tap/keys/text` 操作，測試換成假遊戲 |
 | `places.py` | 地圖資料 `data/frozen_realm.json`：地點、底圖對位、某地點要試哪幾格（`wall_candidates`）、離主城距離 |
 | `map_picker.py` | 「選擇目標」地圖視窗（Canvas 底圖＋城市／關口兩圖層、Notebook 兩分頁＋搜尋） |

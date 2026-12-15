@@ -22,13 +22,14 @@ from tkinter import messagebox, ttk
 from typing import Optional
 
 import i18n
+import updater
 from i18n import tr
 
 APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
@@ -133,6 +134,15 @@ class App:
         lang = ttk.Combobox(top, textvariable=self.v_lang, values=["中文", "English"], width=8, state="readonly")
         lang.pack(side="right", padx=4)
         lang.bind("<<ComboboxSelected>>", lambda e: self.change_lang())
+        W["update"] = ttk.Button(top, command=lambda: self.updater.start())
+        W["update"].pack(side="right", padx=(0, 8))
+        self.updater = updater.UpdateUI(
+            self.root,
+            updater.Config(repo="bigshop127/wall-attacking-assistant-bot", version=VERSION,
+                           program_dir=updater.program_dir(__file__), lang=lambda: i18n.LANG),
+            is_busy=lambda: self.worker is not None or self.recorder is not None,
+            quit_app=self.on_close, log=self.log, button=W["update"])
+        updater.cleanup_old(updater.program_dir(__file__))
         W["title"] = ttk.Label(top, font=("Microsoft JhengHei UI", 13, "bold"))
         W["title"].pack(side="left")
 
@@ -295,6 +305,7 @@ class App:
         self.root.title(tr("攻城牆輔助器", "Wall-Attacking Assistant") + f"  v{VERSION}")
         W["title"].configure(text=tr("攻城牆輔助器（Infinity Kingdom）", "Wall-Attacking Assistant (Infinity Kingdom)"))
         W["lang_lbl"].configure(text=tr("語言", "Language"))
+        W["update"].configure(text=tr("檢查更新", "Check for updates"))
         W["dev"].configure(text=tr("模擬器", "Emulator"))
         W["serial_lbl"].configure(text=tr("ADB 位址", "ADB address"))
         W["test"].configure(text=tr("測試連線", "Test connection"))
