@@ -4,6 +4,9 @@
 錄製：`adb shell getevent -lt <觸控裝置>` 讀模擬器的觸控事件（用模擬器自己的時間戳，間隔準）。
 BlueStacks 的觸控是 protocol A：每一格 ABS_MT_POSITION_X/Y＋SYN_MT_REPORT＋SYN_REPORT；
 沒有座標的 SYN_REPORT＝手指放開。座標 0～32767（getevent -p 讀得到上限）。
+雷電（12/16 實測 LDPlayer 14）是 protocol B：按下＝ABS_MT_TRACKING_ID n＋BTN_TOUCH DOWN＋X＋Y＋SYN_REPORT，
+移動時只送有變的那一軸，放開＝TRACKING_ID ffffffff＋BTN_TOUCH UP。座標就是螢幕像素（0～1599／0～899）。
+腳本存的是錄的那台的原始座標＋上限（max_x/max_y），重播時 TouchPipe 換算成這台的座標，所以 BlueStacks 錄的腳本雷電也能播。
 錄製時另外一直截圖，記下「每一下按下去之前畫面是什麼」（面板／進攻視窗／其他）＝Action.expect。
 
 重播：開一條一直連著的 `adb shell`，把 input_event（24 bytes：時間 16＋type 2＋code 2＋value 4）
@@ -102,7 +105,10 @@ class Macro:
 
 # ------------------------------------------------------------------ 解析 getevent
 def parse_getevent(lines, max_x: int = TOUCH_MAX_DEFAULT, max_y: int = TOUCH_MAX_DEFAULT, name: str = "macro") -> Macro:
-    """getevent -lt 的輸出 → Macro。只看 protocol A（BlueStacks Virtual Touch）。多指只取第一指。"""
+    """getevent -lt 的輸出 → Macro。protocol A（BlueStacks）跟 B（雷電）都認得。多指只取第一指。"""
+    lines = list(lines)
+    if not any("SYN_MT_REPORT" in ln for ln in lines) and any("ABS_MT_TRACKING_ID" in ln for ln in lines):
+        return _parse_b(lines, max_x, max_y, name)
     actions: List[Action] = []
     x = y = None
     frame: List[Tuple[int, int]] = []
@@ -140,6 +146,52 @@ def parse_getevent(lines, max_x: int = TOUCH_MAX_DEFAULT, max_y: int = TOUCH_MAX
     return Macro(name, max_x, max_y, actions, origin=t0 or 0.0)
 
 
+def _parse_b(lines, max_x: int, max_y: int, name: str) -> Macro:
+    """protocol B（雷電）：每個 slot 記著自己的座標，SYN_REPORT 時取 slot 0（第一指）的現況。"""
+    actions: List[Action] = []
+    slot = 0
+    x = y = None
+    touching = False
+    went_down = went_up = moved = False
+    cur: Optional[List[Tuple[float, int, int]]] = None
+    t0: Optional[float] = None
+    for line in lines:
+        m = _EV_LINE.search(line)
+        if not m:
+            continue
+        ts, code, val = float(m.group(1)), m.group(3), m.group(4)
+        if code == "ABS_MT_SLOT":
+            slot = int(val, 16)
+        elif slot != 0:
+            continue
+        elif code == "ABS_MT_TRACKING_ID":
+            if val.lower() == "ffffffff":
+                went_up = True
+            else:
+                went_down = True
+        elif code == "ABS_MT_POSITION_X":
+            x, moved = int(val, 16), True
+        elif code == "ABS_MT_POSITION_Y":
+            y, moved = int(val, 16), True
+        elif code == "SYN_REPORT":
+            if went_down:
+                touching, cur = True, []
+            if touching and cur is not None and x is not None and y is not None and (moved or not cur):
+                cur.append((ts, x, y))
+            if went_up and touching:
+                if cur:
+                    if t0 is None:
+                        t0 = cur[0][0]
+                    actions.append(_make_action(cur, ts, t0, max_x, max_y))
+                touching, cur = False, None
+            went_down = went_up = moved = False
+    if cur:
+        if t0 is None:
+            t0 = cur[0][0]
+        actions.append(_make_action(cur, cur[-1][0], t0, max_x, max_y))
+    return Macro(name, max_x, max_y, actions, origin=t0 or 0.0)
+
+
 def _make_action(pts, up_ts: float, t0: float, max_x: int, max_y: int) -> Action:
     s, e = pts[0], pts[-1]
     dx = (e[1] - s[1]) * 1280 / max_x
@@ -151,27 +203,38 @@ def _make_action(pts, up_ts: float, t0: float, max_x: int, max_y: int) -> Action
     return Action(round(s[0] - t0, 3), "tap", s[1], s[2], dur=round(dur, 3))
 
 
-def find_touch_device(getevent_p: str) -> Tuple[Optional[str], int, int]:
-    """getevent -pl 的輸出 → (有 ABS_MT_POSITION_X 的裝置, x 上限, y 上限)。"""
-    dev = None
-    best = (None, TOUCH_MAX_DEFAULT, TOUCH_MAX_DEFAULT)
-    mx = my = None
+def _device_blocks(getevent_p: str):
+    """getevent -pl 的輸出 → [(裝置路徑, 那一段文字)]。"""
+    out, dev, buf = [], None, []
     for line in getevent_p.splitlines():
         m = re.match(r"add device \d+:\s+(\S+)", line)
         if m:
-            if dev and mx:
-                return dev, mx, my or mx
-            dev, mx, my = m.group(1), None, None
-            continue
-        m = re.search(r"ABS_MT_POSITION_([XY])\s*:.*max (\d+)", line)
-        if m:
-            if m.group(1) == "X":
-                mx = int(m.group(2))
-            else:
-                my = int(m.group(2))
-    if dev and mx:
-        return dev, mx, my or mx
-    return best
+            if dev:
+                out.append((dev, "\n".join(buf)))
+            dev, buf = m.group(1), []
+        elif dev:
+            buf.append(line)
+    if dev:
+        out.append((dev, "\n".join(buf)))
+    return out
+
+
+def find_touch_device(getevent_p: str) -> Tuple[Optional[str], int, int]:
+    """getevent -pl 的輸出 → (有 ABS_MT_POSITION_X 的裝置, x 上限, y 上限)。"""
+    for dev, text in _device_blocks(getevent_p):
+        mx = re.search(r"ABS_MT_POSITION_X\s*:.*max (\d+)", text)
+        if mx:
+            my = re.search(r"ABS_MT_POSITION_Y\s*:.*max (\d+)", text)
+            return dev, int(mx.group(1)), int(my.group(1)) if my else int(mx.group(1))
+    return None, TOUCH_MAX_DEFAULT, TOUCH_MAX_DEFAULT
+
+
+def touch_is_protocol_b(getevent_p: str, dev: str) -> bool:
+    """這個觸控裝置是不是 protocol B（有 ABS_MT_SLOT／ABS_MT_TRACKING_ID，雷電）。BlueStacks 沒有＝A。"""
+    for d, text in _device_blocks(getevent_p):
+        if d == dev:
+            return "ABS_MT_SLOT" in text or "ABS_MT_TRACKING_ID" in text
+    return False
 
 
 # ------------------------------------------------------------------ 送觸控
@@ -187,15 +250,34 @@ def _up() -> bytes:
     return _ev(0, 2, 0) + _ev(0, 0, 0)
 
 
+# protocol B（雷電）：EV_ABS 0x2f＝SLOT、0x39＝TRACKING_ID、0x35/0x36＝X/Y；EV_KEY 0x14a＝BTN_TOUCH
+def _down_b(x: int, y: int, tid: int) -> bytes:
+    return (_ev(3, 0x2F, 0) + _ev(3, 0x39, tid) + _ev(1, 0x14A, 1) + _ev(3, 0x35, x) + _ev(3, 0x36, y)
+            + _ev(0, 0, 0))
+
+
+def _move_b(x: int, y: int) -> bytes:
+    return _ev(3, 0x35, x) + _ev(3, 0x36, y) + _ev(0, 0, 0)
+
+
+def _up_b() -> bytes:
+    return _ev(3, 0x2F, 0) + _ev(3, 0x39, -1) + _ev(1, 0x14A, 0) + _ev(0, 0, 0)
+
+
 def _printf(data: bytes, dev: str) -> str:
     return "printf '" + "".join(f"\\{b:03o}" for b in data) + f"' > {dev}"
 
 
 class TouchPipe:
-    """一條一直開著的 adb shell，把觸控事件直接寫進觸控裝置。命令是排隊執行的（不等它做完）。"""
+    """一條一直開著的 adb shell，把觸控事件直接寫進觸控裝置。命令是排隊執行的（不等它做完）。
+    proto_b＝雷電那種 protocol B；src_max／dst_max＝腳本錄的那台／這台的座標上限（不一樣就換算）。"""
 
-    def __init__(self, adb_path: str, serial: str, dev: str, popen=subprocess.Popen) -> None:
+    def __init__(self, adb_path: str, serial: str, dev: str, popen=subprocess.Popen, proto_b: bool = False,
+                 src_max: Optional[Tuple[int, int]] = None, dst_max: Optional[Tuple[int, int]] = None) -> None:
         self.dev = dev
+        self.proto_b = proto_b
+        self.src_max, self.dst_max = src_max, dst_max
+        self._tid = 0
         self.p = popen([adb_path, "-s", serial, "shell"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, creationflags=_NOWIN)
 
@@ -203,20 +285,40 @@ class TouchPipe:
         self.p.stdin.write((cmd + "\n").encode("ascii"))
         self.p.stdin.flush()
 
+    def _map(self, x: int, y: int) -> Tuple[int, int]:
+        if not self.src_max or not self.dst_max or tuple(self.src_max) == tuple(self.dst_max):
+            return x, y
+        (sx, sy), (dx, dy) = self.src_max, self.dst_max
+        return (min(dx, max(0, round(x * dx / max(1, sx)))), min(dy, max(0, round(y * dy / max(1, sy)))))
+
+    def _down(self, x: int, y: int) -> bytes:
+        x, y = self._map(x, y)
+        if self.proto_b:
+            self._tid = (self._tid + 1) % 60000
+            return _down_b(x, y, self._tid)
+        return _down(x, y)
+
+    def _move(self, x: int, y: int) -> bytes:
+        x, y = self._map(x, y)
+        return _move_b(x, y) if self.proto_b else _down(x, y)
+
+    def _up(self) -> bytes:
+        return _up_b() if self.proto_b else _up()
+
     def tap(self, x: int, y: int, hold: float = TAP_HOLD) -> None:
-        self._send(f"{_printf(_down(x, y), self.dev)}; sleep {hold:.3f}; {_printf(_up(), self.dev)}")
+        self._send(f"{_printf(self._down(x, y), self.dev)}; sleep {hold:.3f}; {_printf(self._up(), self.dev)}")
 
     def swipe(self, path: List[Tuple[float, int, int]], dur: float) -> None:
         parts = []
         prev = 0.0
-        for t, x, y in path:
+        for k, (t, x, y) in enumerate(path):
             if t - prev > 0.005:
                 parts.append(f"sleep {t - prev:.3f}")
-            parts.append(_printf(_down(x, y), self.dev))
+            parts.append(_printf(self._down(x, y) if k == 0 else self._move(x, y), self.dev))
             prev = t
         if dur - prev > 0.005:
             parts.append(f"sleep {dur - prev:.3f}")
-        parts.append(_printf(_up(), self.dev))
+        parts.append(_printf(self._up(), self.dev))
         self._send("; ".join(parts))
 
     def close(self) -> None:
@@ -596,6 +698,16 @@ def list_macros(app_dir: str) -> List[str]:
     files = [f for f in os.listdir(d) if f.endswith(".json")]
     files.sort(key=lambda f: os.path.getmtime(os.path.join(d, f)), reverse=True)
     return [os.path.splitext(f)[0] for f in files]
+
+
+def touch_details(adb_path: str, serial: str) -> Tuple[str, int, int, bool]:
+    """(觸控裝置, x 上限, y 上限, 是不是 protocol B)。"""
+    out = subprocess.run([adb_path, "-s", serial, "shell", "getevent", "-pl"], capture_output=True, timeout=8,
+                         creationflags=_NOWIN).stdout.decode("utf-8", "replace")
+    dev, mx, my = find_touch_device(out)
+    if dev is None:
+        raise OSError(tr("找不到模擬器的觸控裝置", "Couldn't find the emulator's touch device"))
+    return dev, mx, my, touch_is_protocol_b(out, dev)
 
 
 def touch_info(adb_path: str, serial: str) -> Tuple[str, int, int]:

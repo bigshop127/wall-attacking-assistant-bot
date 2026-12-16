@@ -71,6 +71,94 @@ class Parse(unittest.TestCase):
         self.assertEqual(M.find_touch_device(GETEVENT_P), ("/dev/input/event4", 32767, 32767))
 
 
+class LdPlayer(unittest.TestCase):
+    """雷電＝protocol B（12/16 在 LDPlayer 14 上真的錄到的觸控事件）。"""
+
+    def test_parse_real_protocol_b(self):
+        with open(os.path.join(FIX, "getevent_ldplayer_b.txt"), encoding="utf-8") as f:
+            m = M.parse_getevent(f.read().splitlines(), 1599, 899)
+        self.assertEqual([a.kind for a in m.actions], ["tap", "tap", "tap"])
+        self.assertEqual([(a.x, a.y) for a in m.actions], [(0x173, 0x2DF), (0x8A, 0x1EF), (0x73, 0x2DB)])
+        self.assertAlmostEqual(m.actions[1].t, 0.993, places=3)
+        self.assertAlmostEqual(m.actions[0].dur, 0.098, places=3)
+        self.assertEqual(m.to_work(0x173, 0x2DF), (297, 589))
+        self.assertEqual(m.actions[2].path, [])            # 動了 3 px 還是點擊
+
+    def test_parse_b_swipe_keeps_unchanged_axis(self):
+        def e(ts, code, val):
+            typ = {"BTN_TOUCH": "EV_KEY", "SYN_REPORT": "EV_SYN"}.get(code, "EV_ABS")
+            return f"[{ts:14.6f}] {typ:12} {code:20} {val}"
+        lines = [e(10.0, "ABS_MT_TRACKING_ID", "00000001"), e(10.0, "BTN_TOUCH", "DOWN"),
+                 e(10.0, "ABS_MT_POSITION_X", "00000064"), e(10.0, "ABS_MT_POSITION_Y", "000000c8"),
+                 e(10.0, "SYN_REPORT", "00000000"),
+                 e(10.1, "ABS_MT_POSITION_X", "00000190"), e(10.1, "SYN_REPORT", "00000000"),       # 只送 X
+                 e(10.2, "ABS_MT_SLOT", "00000001"), e(10.2, "ABS_MT_TRACKING_ID", "00000002"),     # 第二指：不理
+                 e(10.2, "ABS_MT_POSITION_X", "00000005"), e(10.2, "SYN_REPORT", "00000000"),
+                 e(10.3, "ABS_MT_SLOT", "00000000"), e(10.3, "ABS_MT_TRACKING_ID", "ffffffff"),
+                 e(10.3, "BTN_TOUCH", "UP"), e(10.3, "SYN_REPORT", "00000000")]
+        m = M.parse_getevent(lines, 1599, 899)
+        self.assertEqual(len(m.actions), 1)
+        a = m.actions[0]
+        self.assertEqual((a.kind, a.x, a.y, a.x2, a.y2), ("swipe", 100, 200, 400, 200))
+        self.assertAlmostEqual(a.dur, 0.3, places=3)
+
+    def test_touch_device_and_protocol(self):
+        with open(os.path.join(FIX, "getevent_p_ldplayer.txt"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(M.find_touch_device(text), ("/dev/input/event4", 1599, 899))
+        self.assertTrue(M.touch_is_protocol_b(text, "/dev/input/event4"))
+        self.assertFalse(M.touch_is_protocol_b(GETEVENT_P, "/dev/input/event4"))      # BlueStacks＝A
+
+    def _pipe(self, **kw):
+        sent = []
+
+        class P:
+            def __init__(self, *a, **k):
+                self.stdin = self
+
+            def write(self, b):
+                sent.append(b.decode("ascii"))
+
+            def flush(self):
+                pass
+        return M.TouchPipe("adb", "s", "/dev/input/event4", popen=P, **kw), sent
+
+    @staticmethod
+    def _events(cmd):
+        """printf '\\ooo…' > dev 裡的位元組 → [(type, code, value)]。"""
+        out = []
+        for part in cmd.split("printf '")[1:]:
+            octs = part.split("'")[0].split("\\")[1:]
+            data = bytes(int(o, 8) for o in octs)
+            for k in range(0, len(data), 24):
+                ev = data[k:k + 24]
+                out.append((int.from_bytes(ev[16:18], "little"), int.from_bytes(ev[18:20], "little"),
+                            int.from_bytes(ev[20:24], "little", signed=True)))
+        return out
+
+    def test_pipe_b_tap_and_scaling(self):
+        pipe, sent = self._pipe(proto_b=True, src_max=(32767, 32767), dst_max=(1599, 899))
+        pipe.tap(16384, 16384)
+        ev = self._events(sent[0])
+        self.assertEqual(ev[:6], [(3, 0x2F, 0), (3, 0x39, 1), (1, 0x14A, 1), (3, 0x35, 800), (3, 0x36, 450), (0, 0, 0)])
+        self.assertEqual(ev[6:], [(3, 0x2F, 0), (3, 0x39, -1), (1, 0x14A, 0), (0, 0, 0)])
+        pipe.tap(0, 0)
+        self.assertEqual(self._events(sent[1])[1], (3, 0x39, 2))          # 每次按下換一個 tracking id
+
+    def test_pipe_b_swipe_moves_without_new_touch(self):
+        pipe, sent = self._pipe(proto_b=True)
+        pipe.swipe([(0.0, 10, 20), (0.1, 30, 20)], 0.2)
+        ev = self._events(sent[0])
+        self.assertEqual(sum(1 for e in ev if e[:2] == (3, 0x39)), 2)          # 只有按下、放開兩次
+        self.assertIn((3, 0x35, 30), ev)
+
+    def test_pipe_a_unchanged(self):
+        pipe, sent = self._pipe()
+        pipe.tap(18074, 14591)
+        self.assertEqual(self._events(sent[0]), self._events(f"printf '{M._printf(M._down(18074, 14591), 'd').split(chr(39))[1]}' > d")
+                         + self._events(f"printf '{M._printf(M._up(), 'd').split(chr(39))[1]}' > d"))
+
+
 class Encode(unittest.TestCase):
     def test_down_up_events(self):
         d = M._down(18074, 14591)

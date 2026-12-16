@@ -2,6 +2,7 @@
 模擬器被別的視窗蓋住、縮到最小都照跑（跟永夜迷城、水果 2048 輔助器同一套做法）。
 
 BlueStacks 要在「設定 → 進階 → Android 偵錯橋（ADB）」打開。多開時每個實例的埠 +10（5555＝「1」、5565＝「2」…）。
+雷電要在「設定 → 其他設定 → ADB 調試 → 開啟本地連接」打開，位址是 127.0.0.2:5555（第 n 台 5555＋2n，見 ldplayer.py）。
 遊戲畫面以 1280×720 為準；模擬器是別的 16:9 解析度時，截圖會縮成 1280×720、點擊座標再換算回去。
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ from PIL import Image
 
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0     # 不然每呼叫一次 adb 就閃一個黑色主控台視窗
 _DEVICE_LINE = re.compile(r"^(\S+)\s+(\w+)")
-_COMMON_PORTS = (5555, 5565, 5575, 5585, 5595, 7555, 16384, 16416, 62001, 62025)
+_COMMON_PORTS = (5555, 5565, 5575, 5585, 5595, 5557, 5559, 5561, 7555, 16384, 16416, 62001, 62025)   # ＋雷電多開 5557/5559…
 _BLUESTACKS_CONF = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "BlueStacks_nxt", "bluestacks.conf")
 _PORT_LINE = re.compile(r'^bst\.instance\.[^.]+\.status\.adb_port="(\d+)"', re.M)
 
@@ -39,6 +40,11 @@ def find_adb() -> str:
     for root in (os.environ.get("ProgramFiles", r"C:\Program Files"),
                  os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
         cands += [os.path.join(root, "BlueStacks_nxt", "HD-Adb.exe"), os.path.join(root, "BlueStacks", "HD-Adb.exe")]
+    try:
+        import ldplayer
+        cands += ldplayer.adb_paths()          # 只裝雷電的人：用雷電附的 adb.exe
+    except Exception:  # noqa: BLE001 — 找不到就算了
+        pass
     for c in cands:
         if c and "%" not in c and os.path.exists(c):
             return c
@@ -98,6 +104,17 @@ def emulator_ports() -> List[int]:
     return list(dict.fromkeys(ports + list(_COMMON_PORTS)))
 
 
+def emulator_serials(host: str = "127.0.0.1") -> List[str]:
+    """自動找模擬器時要試的位址：BlueStacks／常見埠＋雷電每一台（127.0.0.2:埠，見 ldplayer.py）。"""
+    out = [f"{host}:{p}" for p in emulator_ports()]
+    try:
+        import ldplayer
+        out += [i.serial for i in ldplayer.instances()]
+    except Exception:  # noqa: BLE001
+        pass
+    return list(dict.fromkeys(out))
+
+
 def decode_raw_screencap(data: bytes) -> np.ndarray:
     """`screencap`（不加 -p）的原始輸出：表頭 12 或 16 bytes（寬、高、格式[、色域]）＋RGBA。比 PNG 快很多。"""
     if len(data) < 12:
@@ -140,7 +157,7 @@ class AdbDevice:
             self._serial = self.serial_wanted
             return self._serial
         host = self.serial_wanted.rsplit(":", 1)[0] if ":" in self.serial_wanted else "127.0.0.1"
-        alive = [f"{host}:{p}" for p in emulator_ports() if try_connect(path, f"{host}:{p}")]
+        alive = [sr for sr in emulator_serials(host) if try_connect(path, sr)]
         if not alive:
             raise AdbError("no_emulator")
         self._serial = alive[0]
@@ -198,4 +215,4 @@ class AdbDevice:
         self._shell("input", "text", s)
 
 
-__all__ = ["AdbError", "AdbDevice", "find_adb", "decode_raw_screencap", "emulator_ports", "DEFAULT_SERIAL"]
+__all__ = ["AdbError", "AdbDevice", "find_adb", "decode_raw_screencap", "emulator_ports", "emulator_serials", "DEFAULT_SERIAL"]

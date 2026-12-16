@@ -11,7 +11,7 @@
 | [**WallAttackingAssistant_Chinese.zip**](https://github.com/bigshop127/wall-attacking-assistant-bot/releases/latest/download/WallAttackingAssistant_Chinese.zip) | 中文介面，免安裝 Python |
 | [**WallAttackingAssistant_English.zip**](https://github.com/bigshop127/wall-attacking-assistant-bot/releases/latest/download/WallAttackingAssistant_English.zip) | English interface, no Python needed |
 
-> ⚠️ **目前只在 BlueStacks 5（1280×720、1600×900）上測試過。 / Only tested on BlueStacks 5 at 1280×720 and 1600×900 so far.**
+> ⚠️ **在 BlueStacks 5（1280×720、1600×900）上測試過；雷電模擬器（LDPlayer 14）測過連線、截圖與觸控格式。 / Tested on BlueStacks 5 at 1280×720 and 1600×900; LDPlayer 14 tested for connection, screenshots and the touch format.**
 
 ---
 
@@ -34,7 +34,7 @@
 
 ### 需要什麼
 - Windows 10／11
-- **BlueStacks 5**，解析度 **1280×720**（1600×900 也測過；設定 → 顯示）
+- **BlueStacks 5** 或**雷電模擬器**（LDPlayer 9／14），解析度 **1280×720**（1600×900 也測過）
 - 遊戲語言：**繁體中文或英文**
 - 地圖選目標目前只有**極北之地（Frozen Realm）**這張地圖
 
@@ -45,6 +45,15 @@
 4. 多開時每個實例有自己的位址（`5555`、`5565`…），**要玩的那個**要打開。
 
 不用另外安裝 adb：輔助器會自動使用 BlueStacks 附的 `HD-Adb.exe`。
+也可以讓輔助器幫你開：在面板「選模擬器」選那一台，按 **「開啟 ADB」**（會先關掉再重開模擬器，**模擬器裡正在玩的東西會被關掉**；改設定前自動備份）。
+
+### 用雷電模擬器（LDPlayer 9／14）
+雷電也可以用，ADB 的開法跟 BlueStacks 不一樣，二選一：
+- **按面板的「開啟 ADB」**（先在「選模擬器」選雷電那台）：輔助器會關掉那台雷電 → 把 `vms\config\leidian<編號>.config` 裡的 `basicSettings.adbDebug` 改成 `1`（改之前自動備份成 `.bak-時間`）→ 重新開啟。**那台雷電裡正在玩的東西會被關掉**，其他雷電多開不受影響。
+- **自己開**：雷電右邊工具列 **⚙ 設定 → 其他設定 → ADB 調試**，選 **「開啟本地連接」** → 儲存 → 重開雷電。
+
+位址：第 1 台是 **`127.0.0.2:5555`**（多開的第 2 台 `127.0.0.2:5557`、第 3 台 `5559`…）。故意用 `127.0.0.2`，是為了跟 BlueStacks「1」的 `127.0.0.1:5555` 錯開——兩個模擬器同時開也不會連錯台；只開雷電時，預設的 `127.0.0.1:5555` 也連得到它。解析度用 16:9（1280×720 或 1600×900）。沒裝 Platform-Tools／BlueStacks 也不用另外裝 adb，會用雷電附的 `adb.exe`。
+> 雷電 14 上已實測：打開 ADB、連線、截圖、觸控格式。雷電打開「本地連接」後 ADB 埠會開在整台電腦上，在公共 Wi-Fi 等不信任的網路上，用完可以把 ADB 調試關掉。
 
 ### 安裝與啟動
 - **免安裝版（建議）**：下載 zip、整個解壓縮到一個資料夾，雙擊 `攻城牆輔助器.exe`。
@@ -74,11 +83,12 @@
 - 面板上只點紅色「攻擊」：宣戰、取消宣戰、駐守、別人主城的攻擊都不點；有「加速」的小視窗或戰鬥信件開著時，會點到它的那幾下跳過（開太久就暫停）。
 - 每次要按攻擊前會讀耐久度，到上面設定的 **「耐久度剩多少就停手」**（或 0）就自動暫停。
 - v1.6.0 錄的舊腳本沒有記畫面，建議重錄一份。
+- BlueStacks 和雷電的觸控格式不一樣，兩邊錄的腳本都認得（v1.9.0）；在 BlueStacks 錄的腳本拿到雷電播（或反過來）會自動換算座標，但兩邊解析度要一樣是 16:9、遊戲畫面要一樣才點得準。
 
 ### 設定說明
 | 項目 | 說明 |
 |---|---|
-| ADB 位址 | 預設 `127.0.0.1:5555`（BlueStacks「1」）。連不上會自動找開著 ADB 的那一台 |
+| ADB 位址 | 預設 `127.0.0.1:5555`（BlueStacks「1」）；雷電是 `127.0.0.2:5555`。也可以從「選模擬器」選。連不上會自動找開著 ADB 的那一台 |
 | 要派哪幾隊 | 只派勾選的，照編號輪流派。進攻視窗預選的不是輪到的那隊，它會自己點那隊的卡片 |
 | 要打／選擇目標 | 地圖上選的城市或關口；沒選＝自動找離主城最近的城堡 |
 | 每次開始都重新找主城… | 勾著：每次開始都重新找主城、確認目標格（主城搬家也找得到）。不勾而且沒選目標：直接打下面填的目標格 |
@@ -109,13 +119,13 @@
 - 需要網路連到 GitHub。
 
 ### 常見問題
-- **「連不到模擬器」**：BlueStacks 沒開、或 ADB 沒打開（見上面「第一次」）。多開時確認位址對不對。
+- **「連不到模擬器」**：模擬器沒開、或 ADB 沒打開（見上面「第一次」）。多開時確認位址對不對。
 - **「讀不到上方座標」**：遊戲要停在世界地圖上（不是城內、不是開著其他視窗）。
 - **一直「點目標格打不開城堡面板」**：可能目標格被別的東西擋住。清掉「目標格座標」、勾「自動找」再開始。
 - **解析度**：1280×720 和 1600×900 測過。其他 16:9 解析度會自動縮放，但沒有測試過。
 - **地圖上的區域名稱是中文**：底圖是中文版遊戲的區域地圖截圖，英文介面的名稱看右邊清單。
 - **關口**：關口能打的時候攻擊按鈕長怎樣還沒實際看過；認得出紅色攻擊才會按，認不出就停下來存截圖。
-- **其他模擬器**：理論上只要有 ADB 就能用，但沒有測試過。
+- **其他模擬器**：雷電可以（見上面）；MuMu、夜神等理論上只要有 ADB 就能用，但沒有測試過。
 
 ### 免責聲明
 這是個人寫的非官方小工具，跟遊戲公司無關。使用自動化工具可能違反遊戲服務條款，請自行評估風險。
@@ -141,7 +151,7 @@ It does not: declare war, refill troops (use the game's Refill), attack stage 2,
 
 ### Requirements
 - Windows 10/11
-- **BlueStacks 5** at **1280×720** (1600×900 tested too; Settings → Display)
+- **BlueStacks 5** or **LDPlayer** (9 / 14) at **1280×720** (1600×900 tested too)
 - Game language: **English or Traditional Chinese**
 - Map targeting currently covers the **Frozen Realm** map only
 
@@ -152,6 +162,15 @@ It does not: declare war, refill troops (use the game's Refill), attack stage 2,
 4. With several instances, each has its own address (`5555`, `5565`, …); turn it on in the one you play.
 
 No separate adb install is needed: the app uses BlueStacks' own `HD-Adb.exe`.
+Or let the app do it: pick the instance in “Pick emulator” and press **“Turn on ADB”** (it closes and restarts the emulator – **whatever is running in it will be closed**; settings are backed up first).
+
+### Using LDPlayer (LDPlayer 9 / 14)
+LDPlayer works too. Its ADB switch is different from BlueStacks'; pick one:
+- **Press “Turn on ADB” on the panel** (pick the LDPlayer instance in “Pick emulator” first): the app closes that LDPlayer instance → sets `basicSettings.adbDebug` to `1` in `vms\config\leidian<number>.config` (backed up first as `.bak-<time>`) → starts it again. **Whatever is running in that instance will be closed**; other LDPlayer instances are not touched.
+- **Do it yourself**: LDPlayer right toolbar **⚙ Settings → Other settings → ADB debugging**, choose **“Open local connection”** → save → restart LDPlayer.
+
+Address: the first instance is **`127.0.0.2:5555`** (second `127.0.0.2:5557`, third `5559`, …). `127.0.0.2` is used on purpose so it never collides with BlueStacks “1” at `127.0.0.1:5555` – both emulators can run at the same time; with only LDPlayer running, the default `127.0.0.1:5555` reaches it too. Use a 16:9 resolution (1280×720 or 1600×900). No separate adb install needed: without Platform-Tools/BlueStacks it uses LDPlayer's own `adb.exe`.
+> Tested on LDPlayer 14: turning ADB on, connecting, screenshots and the touch format. With “local connection” on, LDPlayer opens its ADB port on the whole PC; on untrusted networks (public Wi-Fi) you can turn ADB debugging off when you're done.
 
 ### Install and start
 - **No-install version (recommended)**: download the zip, extract it to a folder and double-click `WallAttackingAssistant.exe`.
@@ -181,11 +200,12 @@ Instead of letting it find the target, you can record your own taps and replay t
 - On the panel only the red Attack is tapped: Declare war, Cancel declaration, Garrison and other players' Attack are never tapped. Taps that would hit a Speed Up popup or a battle report are skipped (playback pauses if it stays open).
 - Durability is read before every Attack; playback pauses at **Stop when durability is at or below** (or 0).
 - Scripts recorded with v1.6.0 have no screen info; re-record them.
+- BlueStacks and LDPlayer use different touch formats; scripts from either are understood (v1.9.0). A script recorded on BlueStacks plays on LDPlayer (and the other way round) with coordinates converted automatically, as long as both are 16:9 and the game screen looks the same.
 
 ### Settings
 | Setting | Meaning |
 |---|---|
-| ADB address | Default `127.0.0.1:5555` (BlueStacks instance "1"). If it can't connect it looks for any emulator with ADB on |
+| ADB address | Default `127.0.0.1:5555` (BlueStacks instance "1"); LDPlayer is `127.0.0.2:5555`. You can also pick it in “Pick emulator”. If it can't connect it looks for any emulator with ADB on |
 | Teams to use | Only ticked teams are sent, taking turns by number. If the attack window pre-selects a different team, it taps the card of the team whose turn it is |
 | Attack / Choose target | The city or checkpoint picked on the map; none = the castle nearest your city |
 | Re-locate your city… | Ticked: every start re-reads your city and re-checks the target (works after you relocate). Unticked and no target chosen: attacks the tile typed below |
@@ -215,13 +235,13 @@ Press **“Check for updates”** on the panel. If there is a new version it sho
 - Needs an internet connection to GitHub.
 
 ### FAQ
-- **"Can't reach the emulator"**: BlueStacks isn't running or ADB is off (see "First time"). With several instances, check the address.
+- **"Can't reach the emulator"**: the emulator isn't running or ADB is off (see "First time"). With several instances, check the address.
 - **"Can't read the map coordinates"**: leave the game on the world map (not inside your city, no other window open).
 - **"Tapping the target tile keeps failing…"**: the tile may be covered by something. Clear "Target tile", tick automatic finding and start again.
 - **Resolution**: 1280×720 and 1600×900 are tested. Other 16:9 resolutions are scaled automatically but untested.
 - **Region names on the map are in Chinese**: the background is a screenshot of the Chinese client's region map; use the list on the right for English names.
 - **Checkpoints**: what the attack button looks like once a checkpoint can be attacked hasn't been seen yet, and the English checkpoint label is a guess. It only presses a red attack button it recognises; otherwise it stops with a screenshot.
-- **Other emulators**: anything with ADB should work in theory, but only BlueStacks 5 has been tested.
+- **Other emulators**: LDPlayer works (see above); MuMu, Nox and others should work in theory with ADB, but are untested.
 
 ### Disclaimer
 This is an unofficial personal tool, not affiliated with the game's publisher. Automation tools may break the game's terms of service; use at your own risk.

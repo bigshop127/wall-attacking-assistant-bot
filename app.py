@@ -1,4 +1,4 @@
-"""攻城牆輔助器（Wall-Attacking Assistant Bot）——Infinity Kingdom 反覆攻擊城牆，背景操控 BlueStacks。
+"""攻城牆輔助器（Wall-Attacking Assistant Bot）——Infinity Kingdom 反覆攻擊城牆，背景操控 BlueStacks／雷電模擬器。
 
   ▶ 開始   自動找主城 → 找目標格（在地圖上選的城市／關口，沒選就找離主城最近的城堡）→ 有空閒的隊伍就出兵；
            城牆破了（第二階段）或保護期就等下一輪
@@ -29,7 +29,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.8.1"
+VERSION = "1.9.0"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
@@ -82,6 +82,14 @@ class App:
             pass
 
         self.v_serial = tk.StringVar(value=self.cfg.get("serial", "127.0.0.1:5555"))
+        self.instances = []
+        try:
+            import emulators
+            self.instances = emulators.instances()       # BlueStacks＋雷電
+        except Exception:  # noqa: BLE001 — 清單只是方便選，讀不到就手動填位址
+            pass
+        self.v_inst = tk.StringVar()
+        self.v_adb = tk.StringVar()
         teams = self.cfg.get("teams", [1, 2, 3, 4])
         self.v_teams = {t: tk.BooleanVar(value=t in teams) for t in (1, 2, 3, 4)}
         tgt = self.cfg.get("target")
@@ -154,6 +162,15 @@ class App:
         ttk.Entry(dev, textvariable=self.v_serial, width=18).grid(row=0, column=1, sticky="w")
         W["test"] = ttk.Button(dev, command=self.test_connection)
         W["test"].grid(row=0, column=2, padx=6)
+        W["inst_lbl"] = ttk.Label(dev)
+        W["inst_lbl"].grid(row=1, column=0, sticky="w", padx=6, pady=(0, 4))
+        W["inst"] = ttk.Combobox(dev, textvariable=self.v_inst, width=30, state="readonly")
+        W["inst"].grid(row=1, column=1, sticky="w", pady=(0, 4))
+        W["inst"].bind("<<ComboboxSelected>>", lambda e: self.pick_instance())
+        W["adb"] = ttk.Button(dev, command=self.enable_adb)
+        W["adb"].grid(row=1, column=2, padx=6, pady=(0, 4))
+        ttk.Label(dev, textvariable=self.v_adb, foreground="#666").grid(row=2, column=0, columnspan=3, sticky="w",
+                                                                         padx=6, pady=(0, 4))
 
         tm = ttk.LabelFrame(self.root)
         tm.pack(fill="x", **pad)
@@ -309,6 +326,11 @@ class App:
         W["dev"].configure(text=tr("模擬器", "Emulator"))
         W["serial_lbl"].configure(text=tr("ADB 位址", "ADB address"))
         W["test"].configure(text=tr("測試連線", "Test connection"))
+        W["inst_lbl"].configure(text=tr("選模擬器", "Pick emulator"))
+        W["adb"].configure(text=tr("開啟 ADB", "Turn on ADB"))
+        W["inst"].configure(values=[i.label for i in self.instances])
+        self.v_inst.set(next((i.label for i in self.instances if i.serial == self.v_serial.get().strip()), ""))
+        self.refresh_adb_hint()
         W["teams"].configure(text=tr("要派哪幾隊", "Teams to use"))
         for t in (1, 2, 3, 4):
             W[f"team{t}"].configure(text=tr(f"第 {t} 隊", f"Team {t}"))
@@ -577,6 +599,8 @@ class App:
                     self.finish(payload)
                 elif kind == "info":
                     messagebox.showinfo(tr("攻城牆輔助器", "Wall-Attacking Assistant"), payload)
+                elif kind == "adb_done":
+                    self.refresh_adb_hint()
         except queue.Empty:
             pass
         self.root.after(100, self.pump)
@@ -633,6 +657,47 @@ class App:
         from adb_io import AdbDevice
         return AdbDevice(self.cfg.get("serial", "127.0.0.1:5555"))
 
+    # ------------------------------------------------------------ 模擬器（BlueStacks／雷電）
+    def pick_instance(self) -> None:
+        for i in self.instances:
+            if i.label == self.v_inst.get():
+                self.v_serial.set(i.serial)
+        self.refresh_adb_hint()
+
+    def refresh_adb_hint(self) -> None:
+        try:
+            import emulators
+            self.v_adb.set(emulators.adb_status_text(emulators.selected(self.v_serial.get().strip(), self.instances)))
+        except Exception:  # noqa: BLE001
+            self.v_adb.set("")
+
+    def enable_adb(self) -> None:
+        import emulators
+        emu = emulators.selected(self.v_serial.get().strip(), self.instances)
+        on = emulators.adb_enabled(emu)
+        title = tr("攻城牆輔助器", "Wall-Attacking Assistant")
+        if emu is None or on is None:
+            messagebox.showinfo(title, emulators.adb_status_text(emu) + "\n\n" + emulators.manual_hint(emu.kind if emu else None))
+            return
+        if on:
+            self.log(tr("這台模擬器的 ADB 已經是開的，直接按「測試連線」即可。", "ADB is already on for this emulator. Just press “Test connection”."))
+            return
+        if self.worker is not None or self.recorder is not None:
+            return
+        if emulators.needs_close(emu) and not messagebox.askyesno(title, emulators.close_warning(emu)):
+            return
+        self.v_serial.set(emu.serial)
+        self.v_inst.set(emu.label)
+
+        def job():
+            try:
+                ok = emulators.enable_adb(emu, log=self.log)
+            except Exception as e:  # noqa: BLE001
+                self.log(tr(f"開啟 ADB 失敗：{e}", f"Turning on ADB failed: {e}"))
+                ok = False
+            self.q.put(("adb_done", ok))
+        threading.Thread(target=job, daemon=True).start()
+
     def test_connection(self) -> None:
         if self.read_form() is None:
             return
@@ -647,7 +712,8 @@ class App:
                 w, h = dev.dev_size
                 msg = tr(f"連上 {dev.serial}（{w}×{h}）。", f"Connected to {dev.serial} ({w}x{h}).")
                 if w * 9 != h * 16:
-                    msg += tr("\n模擬器解析度不是 16:9，請改成 1280×720。", "\nThe emulator isn't 16:9 - set it to 1280x720.")
+                    msg += tr("\n模擬器解析度不是 16:9，請改成 1280×720（雷電：設定 → 進階設定 → 解析度）。",
+                              "\nThe emulator isn't 16:9 - set it to 1280x720 (LDPlayer: Settings → Advanced → Resolution).")
                 msg += (tr(f"\n目前鏡頭座標 {c[0]},{c[1]}。", f"\nCamera is at {c[0]},{c[1]}.") if c else
                         tr("\n讀不到上方座標：請讓遊戲停在世界地圖上。", "\nCan't read the map coordinates - leave the game on the world map."))
                 self.q.put(("info", msg))
@@ -835,8 +901,10 @@ class App:
             try:
                 dev = self.make_device()
                 serial = dev._resolve()
-                dev_path, _, _ = M.touch_info(dev._path(), serial)
-                pipe = M.TouchPipe(dev._path(), serial, dev_path)
+                dev_path, mx, my, proto_b = M.touch_details(dev._path(), serial)
+                # 腳本在別台（例如 BlueStacks 錄、雷電播）錄的：座標照兩台的上限換算
+                pipe = M.TouchPipe(dev._path(), serial, dev_path, proto_b=proto_b,
+                                   src_max=(m.max_x, m.max_y), dst_max=(mx, my))
 
                 def prog(rounds, taps, dur):
                     d = "?" if dur is None else f"{dur:,}"
@@ -904,11 +972,11 @@ class App:
 def adb_message(e: Exception) -> str:
     text = str(e)
     if text == "adb_missing":
-        return tr("找不到 adb.exe。請確認 BlueStacks 有裝在預設位置，或安裝 Android Platform-Tools。",
-                  "adb.exe not found. Make sure BlueStacks is installed in its default folder, or install Android Platform-Tools.")
+        return tr("找不到 adb.exe。請確認 BlueStacks／雷電有裝好，或安裝 Android Platform-Tools。",
+                  "adb.exe not found. Make sure BlueStacks/LDPlayer is installed, or install Android Platform-Tools.")
     if text == "no_emulator":
-        return tr("連不到模擬器。請確認 BlueStacks 有開，而且「設定 → 進階 → Android 偵錯橋（ADB）」已打開。",
-                  "Can't reach the emulator. Make sure BlueStacks is running and Settings → Advanced → Android Debug Bridge (ADB) is on.")
+        return tr("連不到模擬器。請確認模擬器（BlueStacks 或雷電）有開、ADB 已打開（可按「開啟 ADB」）。",
+                  "Can't reach the emulator. Make sure the emulator (BlueStacks or LDPlayer) is running and ADB is on (try “Turn on ADB”).")
     return tr(f"adb 出錯：{text}", f"adb error: {text}")
 
 
