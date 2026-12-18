@@ -6,7 +6,7 @@
 | 檔案 | 內容 |
 |---|---|
 | `app.py` | tkinter 介面、設定（`config.json`）、記錄（`app_log.txt`）、F8 緊急停止（`GetAsyncKeyState`，不用視窗焦點） |
-| `updater.py` | 面板「檢查更新」（git clone／Download ZIP／exe 自動判斷，下載安裝後重開；exe 版跟最新 Release；**新版開起來（`cleanup_old`）就刪掉舊版**：`*.exe.old`＋`backup\update_*\`（沒做完的有 `INCOMPLETE` 標記、保留），新版已經沒有的舊檔靠 `backup\installed_files.txt` 清單找出來先搬進備份）；**五個遊戲輔助器共用同一份**，正本在 Stephen-Curry-Assistant，改了要同步。**發 Release**：VERSION 要先升、tag 用 `v<VERSION>`、zip 名稱結尾 `_Chinese.zip`／`_English.zip`；說明要有「### 這版更新」「### What's new」兩段條列（面板會照介面語言取來顯示），上面的下載清單不要用「- 」條列（舊版 exe 的解析會把它當成更新內容）；測試 `tests/test_updater.py` |
+| `updater.py` | 面板「檢查更新」（git clone／Download ZIP／exe 自動判斷，下載安裝後重開；exe 版跟最新 Release；**新版開起來（`cleanup_old`）就刪掉舊版**：`*.exe.old`＋`backup\update_*\`（沒做完的有 `INCOMPLETE` 標記、保留），新版已經沒有的舊檔靠 `backup\installed_files.txt` 清單找出來先搬進備份）；**五個遊戲輔助器共用同一份**，正本在 Merry-Merge-Assistant，改了要同步。**發 Release**：VERSION 要先升、tag 用 `v<VERSION>`、zip 名稱結尾 `_Chinese.zip`／`_English.zip`；說明要有「### 這版更新」「### What's new」兩段條列（面板會照介面語言取來顯示），上面的下載清單不要用「- 」條列（舊版 exe 的解析會把它當成更新內容）；測試 `tests/test_updater.py` |
 | `bot.py` | 主流程：找主城 → 找目標格 → 出兵迴圈 → 等下一輪。只透過 `device.screenshot/tap/keys/text` 操作，測試換成假遊戲 |
 | `places.py` | 地圖資料 `data/frozen_realm.json`：地點、底圖對位、某地點要試哪幾格（`wall_candidates`）、離主城距離 |
 | `map_picker.py` | 「選擇目標」地圖視窗（Canvas 底圖＋城市／關口兩圖層、Notebook 兩分頁＋搜尋） |
@@ -137,7 +137,7 @@ BlueStacks 巨集：13 下固定點擊、每 15.2 秒重複；每次出兵三下
 - 最後一輪打完、冷卻 10 分鐘後自動傳送到別座城堡旁邊。
 
 ## 圈選畫面模式（2026-12-18，v1.10.0）
-給沒有 ADB 的模擬器／投屏用（使用者要求，比照水果 2048 輔助器的圈選）。`screen_io.py`（正本在 Stephen-Curry-Assistant，兩個輔助器各放一份一模一樣、改了要同步＋各跑 `tests/test_screen_io.py`）：
+給沒有 ADB 的模擬器／投屏用（使用者要求，比照水果 2048 輔助器的圈選）。`screen_io.py`（正本在 Merry-Merge-Assistant，兩個輔助器各放一份一模一樣、改了要同步＋各跑 `tests/test_screen_io.py`）：
 - `ScreenDevice` 跟 `AdbDevice` 同介面（`screenshot()` 回 1280×720、`tap(x, y)` 用 1280×720 座標、`keys/text` 對應成鍵盤事件、`dev_size`、`serial="screen"`），bot 本身一行沒改；錯誤是 `ScreenError`（繼承 `AdbError`，訊息前綴 `screen: `），bot 原本的重試／停手流程照用。
 - 抓圖＝Pillow `ImageGrab`；點擊＝SendInput 真滑鼠（移動→按下→放開，做完游標放回原位）。範圍可鎖視窗標題（記視窗左上角偏移，視窗搬了跟著走；縮最小／找不到就報錯，不亂點）。
 - 範圍不是 16:9 只警告（使用者選「警告但照常拉伸」）；拉伸成 1280×720 後座標按比例換算。
@@ -147,7 +147,7 @@ BlueStacks 巨集：13 下固定點擊、每 15.2 秒重複；每次出兵三下
 - 錄製／重播腳本（`macro.py`）靠 adb 低階觸控，圈選模式下按鈕灰掉；自動攻城牆的 `keys`／`text`（清輸入框、打座標）改成送 End／Backspace／數字鍵。
 
 ## 雷電模擬器（LDPlayer）支援（2026-12-17，v1.9.0）
-使用者裝了雷電 14 要用，五個輔助器一起加。**共用檔（五份一模一樣，正本在 Stephen-Curry-Assistant，改了要同步＋各跑 `test_emulators`）**：
+使用者裝了雷電 14 要用，五個輔助器一起加。**共用檔（五份一模一樣，正本在 Merry-Merge-Assistant，改了要同步＋各跑 `test_emulators`）**：
 `ldplayer.py`（找安裝、列多開、讀／改 ADB 開關、關／開模擬器）、`emulators.py`（BlueStacks＋雷電合在一起給面板用）、`bluestacks.py`、`test_emulators.py`。
 
 12/16 在雷電 14.0.36（Android 14、1600×900、DPI 240）實測到的：

@@ -1,4 +1,4 @@
-"""圈選畫面模式（screen_io）的離線測試：抓圖與點擊都換成假的，不動真滑鼠（兩個輔助器共用，正本在 Stephen-Curry-Assistant）。"""
+"""圈選畫面模式（screen_io）的離線測試：抓圖與點擊都換成假的，不動真滑鼠（兩個輔助器共用，正本在 Merry-Merge-Assistant）。"""
 from __future__ import annotations
 
 import os

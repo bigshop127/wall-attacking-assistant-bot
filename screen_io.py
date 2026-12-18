@@ -9,7 +9,7 @@
   * 範圍不是 16:9 會被拉伸成 1280×720，辨識座標按比例換算（會警告）。
   * 要精準圈選，行程必須是 DPI aware（enable_dpi_awareness()，要在建 Tk 之前呼叫）。
 
-這個檔案在 C:\\Stephen-Curry-Assistant 是正本，攻城牆輔助器放一份一模一樣的，改了要同步。
+這個檔案在 C:\\Merry-Merge-Assistant 是正本，攻城牆輔助器放一份一模一樣的，改了要同步。
 """
 from __future__ import annotations
 
