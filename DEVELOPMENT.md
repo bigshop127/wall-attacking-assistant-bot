@@ -136,6 +136,16 @@ BlueStacks 巨集：13 下固定點擊、每 15.2 秒重複；每次出兵三下
 ## 擱置
 - 最後一輪打完、冷卻 10 分鐘後自動傳送到別座城堡旁邊。
 
+## 圈選畫面模式（2026-12-18，v1.10.0）
+給沒有 ADB 的模擬器／投屏用（使用者要求，比照水果 2048 輔助器的圈選）。`screen_io.py`（正本在 Stephen-Curry-Assistant，兩個輔助器各放一份一模一樣、改了要同步＋各跑 `tests/test_screen_io.py`）：
+- `ScreenDevice` 跟 `AdbDevice` 同介面（`screenshot()` 回 1280×720、`tap(x, y)` 用 1280×720 座標、`keys/text` 對應成鍵盤事件、`dev_size`、`serial="screen"`），bot 本身一行沒改；錯誤是 `ScreenError`（繼承 `AdbError`，訊息前綴 `screen: `），bot 原本的重試／停手流程照用。
+- 抓圖＝Pillow `ImageGrab`；點擊＝SendInput 真滑鼠（移動→按下→放開，做完游標放回原位）。範圍可鎖視窗標題（記視窗左上角偏移，視窗搬了跟著走；縮最小／找不到就報錯，不亂點）。
+- 範圍不是 16:9 只警告（使用者選「警告但照常拉伸」）；拉伸成 1280×720 後座標按比例換算。
+- **DPI**：圈選要 per-monitor DPI aware，所以 `config.json` 的 `"source": "screen"` 時 `main()` 在建 Tk 前呼叫 `enable_dpi_awareness()`；ADB 模式不動（避免高縮放螢幕上既有版面變小）。從 ADB 切到圈選時詢問後 `relaunch()`。
+- 設定：`source`（`adb`｜`screen`）、`screen_region`（`left/top/width/height[/title/off_x/off_y]`）。
+- 測試 `tests/test_screen_io.py` 全用假抓圖／假點擊，不動真滑鼠。**真機（點到真的遊戲）還沒驗證。**
+- 錄製／重播腳本（`macro.py`）靠 adb 低階觸控，圈選模式下按鈕灰掉；自動攻城牆的 `keys`／`text`（清輸入框、打座標）改成送 End／Backspace／數字鍵。
+
 ## 雷電模擬器（LDPlayer）支援（2026-12-17，v1.9.0）
 使用者裝了雷電 14 要用，五個輔助器一起加。**共用檔（五份一模一樣，正本在 Stephen-Curry-Assistant，改了要同步＋各跑 `test_emulators`）**：
 `ldplayer.py`（找安裝、列多開、讀／改 ADB 開關、關／開模擬器）、`emulators.py`（BlueStacks＋雷電合在一起給面板用）、`bluestacks.py`、`test_emulators.py`。

@@ -22,6 +22,7 @@ from tkinter import messagebox, ttk
 from typing import Optional
 
 import i18n
+import screen_io
 import updater
 from i18n import tr
 
@@ -29,7 +30,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
@@ -90,6 +91,8 @@ class App:
             pass
         self.v_inst = tk.StringVar()
         self.v_adb = tk.StringVar()
+        self.v_source = tk.StringVar(value="screen" if self.cfg.get("source") == "screen" else "adb")
+        self.v_region = tk.StringVar()
         teams = self.cfg.get("teams", [1, 2, 3, 4])
         self.v_teams = {t: tk.BooleanVar(value=t in teams) for t in (1, 2, 3, 4)}
         tgt = self.cfg.get("target")
@@ -125,6 +128,7 @@ class App:
 
         self.build()
         self.retext()
+        self.set_busy_ui(False)                # 圈選模式啟動時先把錄製／重播灰掉
         self.root.after(100, self.pump)
         self.root.after(60, self.watch_f8)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -157,6 +161,14 @@ class App:
         dev = ttk.LabelFrame(self.root)
         dev.pack(fill="x", **pad)
         W["dev"] = dev
+        srow = ttk.Frame(dev)
+        srow.pack(fill="x", padx=6, pady=2)
+        for key in ("adb", "screen"):
+            W["src_" + key] = ttk.Radiobutton(srow, variable=self.v_source, value=key, command=self.change_source)
+            W["src_" + key].pack(side="left", padx=(0, 8))
+        self.adb_box = ttk.Frame(dev)
+        self.screen_box = ttk.Frame(dev)
+        dev = self.adb_box
         W["serial_lbl"] = ttk.Label(dev)
         W["serial_lbl"].grid(row=0, column=0, sticky="w", padx=6, pady=4)
         ttk.Entry(dev, textvariable=self.v_serial, width=18).grid(row=0, column=1, sticky="w")
@@ -171,6 +183,17 @@ class App:
         W["adb"].grid(row=1, column=2, padx=6, pady=(0, 4))
         ttk.Label(dev, textvariable=self.v_adb, foreground="#666").grid(row=2, column=0, columnspan=3, sticky="w",
                                                                          padx=6, pady=(0, 4))
+        sb = self.screen_box
+        sr = ttk.Frame(sb)
+        sr.pack(fill="x", padx=6, pady=2)
+        W["pick_screen"] = ttk.Button(sr, command=self.pick_screen)
+        W["pick_screen"].pack(side="left")
+        W["test2"] = ttk.Button(sr, command=self.test_connection)
+        W["test2"].pack(side="left", padx=6)
+        ttk.Label(sb, textvariable=self.v_region, foreground="#666", wraplength=420).pack(anchor="w", padx=6)
+        W["screen_hint"] = ttk.Label(sb, foreground="#666", wraplength=420, justify="left")
+        W["screen_hint"].pack(anchor="w", padx=6, pady=(0, 4))
+        self.apply_source()
 
         tm = ttk.LabelFrame(self.root)
         tm.pack(fill="x", **pad)
@@ -326,6 +349,16 @@ class App:
         W["dev"].configure(text=tr("模擬器", "Emulator"))
         W["serial_lbl"].configure(text=tr("ADB 位址", "ADB address"))
         W["test"].configure(text=tr("測試連線", "Test connection"))
+        W["test2"].configure(text=tr("測試畫面", "Test capture"))
+        W["src_adb"].configure(text=tr("模擬器（ADB，背景）", "Emulator (ADB, background)"))
+        W["src_screen"].configure(text=tr("圈選畫面（其他模擬器）", "Select screen area (other emulators)"))
+        W["pick_screen"].configure(text=tr("圈選遊戲畫面", "Select game area"))
+        W["screen_hint"].configure(text=tr(
+            "用滑鼠真的點下去：遊戲視窗不能被蓋住或縮小，執行時滑鼠會被占用，F8 停止。最好是 16:9 橫版、1280×720 以上。"
+            "錄製／重播腳本在這個模式用不了（只有自動攻城牆）。",
+            "Uses the real mouse: keep the game window uncovered and not minimised; the mouse is busy while running, F8 stops. "
+            "Best at 16:9 landscape, 1280×720 or larger. Record/play scripts are not available in this mode (auto wall attack only)."))
+        self.v_region.set(screen_io.describe(self.cfg.get("screen_region")))
         W["inst_lbl"].configure(text=tr("選模擬器", "Pick emulator"))
         W["adb"].configure(text=tr("開啟 ADB", "Turn on ADB"))
         W["inst"].configure(values=[i.label for i in self.instances])
@@ -653,7 +686,55 @@ class App:
             self._append(tr(f"存設定失敗：{e}", f"Couldn't save settings: {e}"))
 
     # ------------------------------------------------------------ 執行
+    def is_screen(self) -> bool:
+        return self.v_source.get() == "screen"
+
+    def apply_source(self) -> None:
+        if self.is_screen():
+            self.adb_box.pack_forget()
+            self.screen_box.pack(fill="x")
+        else:
+            self.screen_box.pack_forget()
+            self.adb_box.pack(fill="x")
+
+    def change_source(self) -> None:
+        title = tr("攻城牆輔助器", "Wall-Attacking Assistant")
+        if self.worker is not None or self.recorder is not None:
+            self.v_source.set("screen" if self.cfg.get("source") == "screen" else "adb")
+            return
+        self.cfg["source"] = self.v_source.get()
+        self.persist()
+        self.apply_source()
+        self.set_busy_ui(False)
+        if self.is_screen() and not screen_io.dpi_is_aware():
+            if messagebox.askyesno(title, tr("圈選畫面模式要先重新開啟輔助器才能精準對位（螢幕縮放設定）。現在重開嗎？",
+                                             "Screen-area mode needs a restart to line up exactly (display scaling). Restart now?")):
+                self.root.destroy()
+                screen_io.relaunch()
+            else:
+                self.log(tr("請手動關掉再重開輔助器，圈選才會準。", "Please close and reopen the app, otherwise the selection will be off."))
+
+    def pick_screen(self) -> None:
+        if self.worker is not None or self.recorder is not None:
+            return
+        if not screen_io.dpi_is_aware():
+            messagebox.showinfo(tr("攻城牆輔助器", "Wall-Attacking Assistant"),
+                                tr("請先關掉輔助器再重開（切到圈選模式後會自動處理）。", "Please close and reopen the app first."))
+            return
+
+        def done(region) -> None:
+            self.root.deiconify()
+            if region:
+                self.cfg["screen_region"] = region
+                self.persist()
+                self.v_region.set(screen_io.describe(region))
+                self.log(tr("已圈選遊戲畫面：", "Game area selected: ") + screen_io.describe(region))
+        self.root.withdraw()
+        self.root.after(250, lambda: screen_io.pick_region(self.root, done, self.cfg.get("screen_region")))
+
     def make_device(self):
+        if self.is_screen():
+            return screen_io.ScreenDevice(self.cfg.get("screen_region"))
         from adb_io import AdbDevice
         return AdbDevice(self.cfg.get("serial", "127.0.0.1:5555"))
 
@@ -711,7 +792,9 @@ class App:
                 c = V.read_top_coords(img)
                 w, h = dev.dev_size
                 msg = tr(f"連上 {dev.serial}（{w}×{h}）。", f"Connected to {dev.serial} ({w}x{h}).")
-                if w * 9 != h * 16:
+                if self.is_screen():
+                    msg = tr(f"抓到遊戲畫面（{w}×{h}）。", f"Captured the game area ({w}x{h}).")
+                elif w * 9 != h * 16:
                     msg += tr("\n模擬器解析度不是 16:9，請改成 1280×720（雷電：設定 → 進階設定 → 解析度）。",
                               "\nThe emulator isn't 16:9 - set it to 1280x720 (LDPlayer: Settings → Advanced → Resolution).")
                 msg += (tr(f"\n目前鏡頭座標 {c[0]},{c[1]}。", f"\nCamera is at {c[0]},{c[1]}.") if c else
@@ -728,6 +811,14 @@ class App:
         cfg = self.read_form()
         if cfg is None:
             return
+        if self.is_screen():
+            title = tr("攻城牆輔助器", "Wall-Attacking Assistant")
+            if not screen_io.region_ok(self.cfg.get("screen_region")):
+                messagebox.showinfo(title, tr("先按「圈選遊戲畫面」框出遊戲的位置。", "Press “Select game area” first."))
+                return
+            if not screen_io.dpi_is_aware():
+                messagebox.showinfo(title, tr("請先關掉輔助器再重開，圈選才準。", "Please close and reopen the app first."))
+                return
         from bot import Bot, Settings
         s = Settings(teams=cfg["teams"], home=tuple(cfg["home"]) if cfg.get("home") else None,
                      target=tuple(cfg["target"]) if cfg.get("target") else None, auto_target=cfg["auto_target"],
@@ -810,6 +901,9 @@ class App:
             W[k].configure(state=st)
         if self.realm is None:
             W["pick"].configure(state="disabled")
+        if self.is_screen():                         # 巨集靠 adb 低階觸控，圈選模式用不了
+            W["rec"].configure(state="disabled")
+            W["play"].configure(state="disabled")
         W["rec_stop"].configure(state="normal" if recording else "disabled")
         W["stop"].configure(state="normal" if (busy and not recording) else "disabled")
 
@@ -971,6 +1065,8 @@ class App:
 
 def adb_message(e: Exception) -> str:
     text = str(e)
+    if text.startswith("screen: "):
+        return text[len("screen: "):]
     if text == "adb_missing":
         return tr("找不到 adb.exe。請確認 BlueStacks／雷電有裝好，或安裝 Android Platform-Tools。",
                   "adb.exe not found. Make sure BlueStacks/LDPlayer is installed, or install Android Platform-Tools.")
@@ -981,6 +1077,8 @@ def adb_message(e: Exception) -> str:
 
 
 def main() -> None:
+    if load_config().get("source") == "screen":
+        screen_io.enable_dpi_awareness()                # 要在建 Tk 之前
     root = tk.Tk()
     App(root, autostart="--autostart" in sys.argv)
     root.mainloop()

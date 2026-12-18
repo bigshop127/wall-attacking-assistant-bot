@@ -1,0 +1,124 @@
+"""圈選畫面模式（screen_io）的離線測試：抓圖與點擊都換成假的，不動真滑鼠（兩個輔助器共用，正本在 Stephen-Curry-Assistant）。"""
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (HERE, os.path.dirname(HERE)):
+    if os.path.exists(os.path.join(_p, "screen_io.py")) and _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import screen_io as S  # noqa: E402
+from adb_io import AdbError  # noqa: E402
+
+
+def dev_for(region, clicks=None, keys=None, frame=None):
+    grabbed = []
+
+    def grab(l, t, w, h):
+        grabbed.append((l, t, w, h))
+        return frame if frame is not None else np.zeros((h, w, 3), np.uint8)
+    d = S.ScreenDevice(region, grab=grab, click=lambda x, y: clicks.append((x, y)) if clicks is not None else None,
+                       key=lambda vk, ext: keys.append((vk, ext)) if keys is not None else None)
+    d.grabbed = grabbed
+    return d
+
+
+class ScreenDeviceTests(unittest.TestCase):
+    def test_needs_region(self):
+        with self.assertRaises(S.ScreenError):
+            S.ScreenDevice(None)
+        with self.assertRaises(AdbError):                      # bot 的錯誤處理靠這個
+            S.ScreenDevice({"left": 0, "top": 0, "width": 10, "height": 10})
+
+    def test_screenshot_resized_to_work_size(self):
+        d = dev_for(S.make_region(100, 50, 1920, 1080))
+        img = d.screenshot()
+        self.assertEqual(img.shape, (720, 1280, 3))
+        self.assertEqual(d.grabbed[-1], (100, 50, 1920, 1080))
+        self.assertEqual(d.dev_size, (1920, 1080))
+
+    def test_screenshot_exact_size_not_resized(self):
+        frame = np.full((720, 1280, 3), 7, np.uint8)
+        d = dev_for(S.make_region(0, 0, 1280, 720), frame=frame)
+        self.assertIs(d.screenshot(), frame)
+
+    def test_tap_maps_work_coords_to_screen(self):
+        clicks = []
+        d = dev_for(S.make_region(200, 100, 1920, 1080), clicks)
+        d.tap(640, 360)
+        d.tap(0, 0)
+        d.tap(1279, 719)
+        self.assertEqual(clicks[0], (200 + 960, 100 + 540))
+        self.assertEqual(clicks[1], (200, 100))
+        self.assertEqual(clicks[2], (200 + round(1279 * 1.5), 100 + round(719 * 1.5)))
+
+    def test_tap_negative_origin_second_monitor(self):
+        clicks = []
+        d = dev_for(S.make_region(-1920, 0, 1280, 720), clicks)
+        d.tap(100, 200)
+        self.assertEqual(clicks, [(-1820, 200)])
+
+    def test_tap_clamped_inside_area(self):
+        clicks = []
+        d = dev_for(S.make_region(0, 0, 1280, 720), clicks)
+        d.tap(5000, -5)
+        self.assertEqual(clicks, [(1279, 0)])
+
+    def test_keys_and_text(self):
+        keys = []
+        d = dev_for(S.make_region(0, 0, 1280, 720), keys=keys)
+        d.keys(123, 67, 67)
+        d.text("205")
+        self.assertEqual(keys, [(0x23, True), (0x08, False), (0x08, False), (0x32, False), (0x30, False), (0x35, False)])
+        with self.assertRaises(ValueError):
+            d.keys(4)
+        with self.assertRaises(ValueError):
+            d.text("12a")
+
+    def test_grab_failure_is_screen_error(self):
+        def bad(*a):
+            raise OSError("boom")
+        d = S.ScreenDevice(S.make_region(0, 0, 1280, 720), grab=bad)
+        with self.assertRaises(AdbError):
+            d.screenshot()
+
+    def test_locked_window_missing_or_minimised(self):
+        reg = S.make_region(50, 60, 1280, 720, "Emu", (10, 20))
+        d = dev_for(reg)
+        orig = (S.find_window, S.is_minimized, S.window_rect)
+        try:
+            S.find_window = lambda t: None
+            with self.assertRaises(S.ScreenError):
+                d.screenshot()
+            S.find_window = lambda t: 5
+            S.is_minimized = lambda h: True
+            with self.assertRaises(S.ScreenError):
+                d.screenshot()
+            S.is_minimized = lambda h: False
+            S.window_rect = lambda h: (300, 400, 2000, 1200)       # 視窗搬到別處：範圍跟著走
+            d.screenshot()
+            self.assertEqual(d.grabbed[-1], (310, 420, 1280, 720))
+        finally:
+            S.find_window, S.is_minimized, S.window_rect = orig
+
+
+class HelperTests(unittest.TestCase):
+    def test_region_ok_and_ratio(self):
+        self.assertFalse(S.region_ok(None))
+        self.assertFalse(S.region_ok({"width": 50, "height": 50}))
+        self.assertTrue(S.region_ok(S.make_region(0, 0, 640, 360)))
+        self.assertLess(S.ratio_off(1280, 720), 0.001)
+        self.assertGreater(S.ratio_off(1000, 1000), 0.3)
+
+    def test_describe(self):
+        self.assertTrue(S.describe(None))
+        self.assertIn("1280", S.describe(S.make_region(1, 2, 1280, 720, "X")))
+
+
+if __name__ == "__main__":
+    unittest.main()

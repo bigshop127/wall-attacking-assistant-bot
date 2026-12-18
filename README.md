@@ -55,6 +55,14 @@
 位址：第 1 台是 **`127.0.0.2:5555`**（多開的第 2 台 `127.0.0.2:5557`、第 3 台 `5559`…）。故意用 `127.0.0.2`，是為了跟 BlueStacks「1」的 `127.0.0.1:5555` 錯開——兩個模擬器同時開也不會連錯台；只開雷電時，預設的 `127.0.0.1:5555` 也連得到它。解析度用 16:9（1280×720 或 1600×900）。沒裝 Platform-Tools／BlueStacks 也不用另外裝 adb，會用雷電附的 `adb.exe`。
 > 雷電 14 上已實測：打開 ADB、連線、截圖、觸控格式。雷電打開「本地連接」後 ADB 埠會開在整台電腦上，在公共 Wi-Fi 等不信任的網路上，用完可以把 ADB 調試關掉。
 
+### 沒有 ADB 的模擬器：圈選畫面模式（v1.10.0）
+用 MuMu、夜神、Google Play Games、手機投屏（scrcpy）等**沒有 ADB 的**畫面時，面板「模擬器」框上方切到 **「圈選畫面（其他模擬器）」**：
+1. 第一次切換會請你**重開輔助器一次**（為了讓螢幕縮放對位準確）。
+2. 按 **「圈選遊戲畫面」**，整個桌面會變暗，拖曳框出**遊戲畫面本身**（不含模擬器工具列、邊框，最好是 16:9 橫版、1280×720 以上），確認預覽、按「確定」。
+3. 按「測試畫面」確認看得到，再照平常按「開始」。
+注意：這個模式是**用真滑鼠點**的——遊戲視窗不能被別的視窗蓋住、不能縮到最小，執行時你的滑鼠會被占用（**F8 緊急停止**）。輔助器認得到那個視窗的話會鎖定它，之後把視窗搬到別處也會跟著走；改視窗大小要重新圈選。
+**錄製／重播腳本在圈選模式用不了**（那靠 ADB 低階觸控），只能用自動攻城牆。
+
 ### 安裝與啟動
 - **免安裝版（建議）**：下載 zip、整個解壓縮到一個資料夾，雙擊 `攻城牆輔助器.exe`。
   Windows 跳出「Windows 已保護您的電腦」時，按「其他資訊」→「仍要執行」（程式沒有數位簽章才會這樣）。
@@ -171,6 +179,14 @@ LDPlayer works too. Its ADB switch is different from BlueStacks'; pick one:
 
 Address: the first instance is **`127.0.0.2:5555`** (second `127.0.0.2:5557`, third `5559`, …). `127.0.0.2` is used on purpose so it never collides with BlueStacks “1” at `127.0.0.1:5555` – both emulators can run at the same time; with only LDPlayer running, the default `127.0.0.1:5555` reaches it too. Use a 16:9 resolution (1280×720 or 1600×900). No separate adb install needed: without Platform-Tools/BlueStacks it uses LDPlayer's own `adb.exe`.
 > Tested on LDPlayer 14: turning ADB on, connecting, screenshots and the touch format. With “local connection” on, LDPlayer opens its ADB port on the whole PC; on untrusted networks (public Wi-Fi) you can turn ADB debugging off when you're done.
+
+### Emulators without ADB: select-screen-area mode (v1.10.0)
+For MuMu, Nox, Google Play Games, phone mirroring (scrcpy) and anything else **without ADB**, switch the “Emulator” box at the top to **“Select screen area (other emulators)”**:
+1. The first time you switch, the app asks you to **restart it once** (so display scaling lines up exactly).
+2. Press **“Select game area”**: the desktop dims; drag a box around **the game picture itself** (no emulator toolbar or border; ideally 16:9 landscape, 1280×720 or larger), check the preview and press OK.
+3. Press “Test capture” to check it sees the game, then press Start as usual.
+Note: this mode **clicks with the real mouse** – the game window must not be covered or minimised, and your mouse is busy while it runs (**F8 stops it**). If the app can identify the window it locks onto it and follows it when you move it; if you resize it, select the area again.
+**Record/play scripts are not available in this mode** (they need ADB low-level touch); only the automatic wall attack works.
 
 ### Install and start
 - **No-install version (recommended)**: download the zip, extract it to a folder and double-click `WallAttackingAssistant.exe`.

@@ -1,0 +1,454 @@
+"""圈選畫面模式：不是 BlueStacks／雷電（沒有 ADB）也能用。
+
+跟水果 2048 輔助器一樣：玩家先在桌面上框出遊戲畫面的位置，輔助器之後只看那塊範圍、
+用「真滑鼠」點下去。對 bot 來說 ScreenDevice 跟 adb_io.AdbDevice 長得一樣
+（screenshot() 回 1280×720、tap(x, y) 用 1280×720 座標），所以 bot 本身不用改。
+
+限制（介面上也會說）：
+  * 真滑鼠會被占用，遊戲視窗不能被蓋住或縮到最小；F8 緊急停止。
+  * 範圍不是 16:9 會被拉伸成 1280×720，辨識座標按比例換算（會警告）。
+  * 要精準圈選，行程必須是 DPI aware（enable_dpi_awareness()，要在建 Tk 之前呼叫）。
+
+這個檔案在 C:\\Stephen-Curry-Assistant 是正本，攻城牆輔助器放一份一模一樣的，改了要同步。
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+from typing import Callable, Dict, Optional, Tuple
+
+import numpy as np
+from PIL import Image
+
+from adb_io import AdbError
+from i18n import tr
+
+WORK_W, WORK_H = 1280, 720
+SERIAL = "screen"
+
+# Android keycode → Windows 虛擬鍵（Wall 的 bot 用 adb keyevent 清輸入框、打數字）
+_ANDROID_TO_VK = {123: (0x23, True), 67: (0x08, False)}      # MOVE_END → End、DEL → Backspace
+
+_AWARE = False
+
+
+class ScreenError(AdbError):
+    """抓不到畫面或點不下去。繼承 AdbError，bot 現有的錯誤處理直接適用。"""
+
+
+# ---------------------------------------------------------------- DPI／Win32
+def enable_dpi_awareness() -> bool:
+    """宣告 per-monitor DPI aware。要在建立 Tk 之前呼叫，之後螢幕座標才是真實像素。"""
+    global _AWARE
+    if os.name != "nt":
+        return False
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        _AWARE = True
+    except Exception:  # noqa: BLE001 — 已經設過（E_ACCESSDENIED）或舊 Windows
+        try:
+            _AWARE = bool(ctypes.windll.user32.SetProcessDPIAware())
+        except Exception:  # noqa: BLE001
+            pass
+    if not _AWARE:
+        _AWARE = dpi_is_aware()
+    return _AWARE
+
+
+def dpi_is_aware() -> bool:
+    if os.name != "nt":
+        return True
+    try:
+        return bool(ctypes.windll.user32.IsProcessDPIAware())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def relaunch() -> None:
+    """用同樣的參數重新開自己（切到圈選模式要先 DPI aware，得重開）。"""
+    args = [sys.executable] + (sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv)
+    subprocess.Popen(args, close_fds=True)
+
+
+if os.name == "nt":
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    ULONG_PTR = ctypes.c_ulonglong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_ulong
+
+    class POINT(ctypes.Structure):
+        _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+    class _InputUnion(ctypes.Union):
+        _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
+
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.WindowFromPoint.argtypes = [POINT]
+    user32.GetAncestor.restype = wintypes.HWND
+    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.FindWindowW.restype = wintypes.HWND
+    user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.IsIconic.argtypes = [wintypes.HWND]
+
+INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
+MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0001, 0x0002, 0x0004
+MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK = 0x8000, 0x4000
+KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE = 0x0001, 0x0002, 0x0008
+
+
+def virtual_screen() -> Tuple[int, int, int, int]:
+    """(left, top, width, height) 整個虛擬桌面（含多螢幕）。"""
+    return (user32.GetSystemMetrics(76), user32.GetSystemMetrics(77),
+            user32.GetSystemMetrics(78), user32.GetSystemMetrics(79))
+
+
+def cursor_position() -> Tuple[int, int]:
+    pt = POINT()
+    user32.GetCursorPos(ctypes.byref(pt))
+    return pt.x, pt.y
+
+
+def _send(*inputs) -> None:
+    arr = (INPUT * len(inputs))(*inputs)
+    sent = user32.SendInput(len(inputs), ctypes.byref(arr), ctypes.sizeof(INPUT))
+    if sent != len(inputs):
+        raise ScreenError("screen: " + tr(
+            "滑鼠／鍵盤事件被擋下來了。如果模擬器是用「以系統管理員身分執行」開的，這個輔助器也要用系統管理員身分開。",
+            "Mouse/keyboard input was blocked. If the emulator runs as administrator, run this app as administrator too."))
+
+
+def _mouse(flags: int, x: Optional[int] = None, y: Optional[int] = None):
+    dx = dy = 0
+    if x is not None and y is not None:
+        vx, vy, vw, vh = virtual_screen()
+        dx = max(0, min(65535, int(round((x - vx) * 65535 / max(1, vw - 1)))))
+        dy = max(0, min(65535, int(round((y - vy) * 65535 / max(1, vh - 1)))))
+        flags |= MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
+    inp = INPUT(type=INPUT_MOUSE)
+    inp.mi = MOUSEINPUT(dx, dy, 0, flags, 0, 0)
+    return inp
+
+
+def click_at(x: int, y: int, restore: bool = True) -> None:
+    """在螢幕座標 (x, y) 按一下左鍵，做完把游標放回原位。"""
+    origin = cursor_position() if restore else None
+    try:
+        _send(_mouse(MOUSEEVENTF_MOVE, x, y))
+        time.sleep(0.012)
+        _send(_mouse(MOUSEEVENTF_LEFTDOWN))
+        time.sleep(0.03)
+        _send(_mouse(MOUSEEVENTF_LEFTUP))
+    finally:
+        if origin is not None:
+            try:
+                _send(_mouse(MOUSEEVENTF_MOVE, *origin))
+            except ScreenError:
+                pass
+
+
+def press_vk(vk: int, extended: bool = False, hold: float = 0.03) -> None:
+    scan = user32.MapVirtualKeyW(vk, 0)
+    flags = KEYEVENTF_SCANCODE | (KEYEVENTF_EXTENDEDKEY if extended else 0)
+    down = INPUT(type=INPUT_KEYBOARD)
+    down.ki = KEYBDINPUT(0, scan, flags, 0, 0)
+    up = INPUT(type=INPUT_KEYBOARD)
+    up.ki = KEYBDINPUT(0, scan, flags | KEYEVENTF_KEYUP, 0, 0)
+    _send(down)
+    time.sleep(hold)
+    _send(up)
+
+
+def window_root_at(x: int, y: int) -> Optional[int]:
+    hwnd = user32.WindowFromPoint(POINT(x, y))
+    if not hwnd:
+        return None
+    return int(user32.GetAncestor(hwnd, 2) or hwnd)        # GA_ROOT
+
+
+def window_title(hwnd: int) -> str:
+    n = user32.GetWindowTextLengthW(hwnd)
+    if n <= 0:
+        return ""
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(hwnd, buf, n + 1)
+    return buf.value
+
+
+def window_rect(hwnd: int) -> Optional[Tuple[int, int, int, int]]:
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def find_window(title: str) -> Optional[int]:
+    hwnd = user32.FindWindowW(None, title)
+    return int(hwnd) if hwnd else None
+
+
+def is_minimized(hwnd: int) -> bool:
+    return bool(user32.IsIconic(hwnd))
+
+
+def grab_screen(left: int, top: int, width: int, height: int) -> np.ndarray:
+    from PIL import ImageGrab
+    im = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True).convert("RGB")
+    return np.asarray(im)
+
+
+# ---------------------------------------------------------------- 設定
+def make_region(left: int, top: int, width: int, height: int,
+                title: str = "", off: Tuple[int, int] = (0, 0)) -> Dict:
+    d = {"left": int(left), "top": int(top), "width": int(width), "height": int(height)}
+    if title:
+        d.update(title=title, off_x=int(off[0]), off_y=int(off[1]))
+    return d
+
+
+def region_ok(d) -> bool:
+    try:
+        return bool(d) and int(d["width"]) >= 100 and int(d["height"]) >= 60
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def ratio_off(width: int, height: int) -> float:
+    """離 16:9 多遠（0.05 ＝ 差 5%）。"""
+    if width <= 0 or height <= 0:
+        return 1.0
+    return abs(width / height - 16 / 9) / (16 / 9)
+
+
+def describe(d) -> str:
+    if not region_ok(d):
+        return tr("還沒圈選", "Not selected yet")
+    s = f"{d['width']}×{d['height']} @ ({d['left']}, {d['top']})"
+    if d.get("title"):
+        s += tr(f"　鎖定視窗「{d['title']}」", f"   locked to “{d['title']}”")
+    return s
+
+
+# ---------------------------------------------------------------- 裝置
+class ScreenDevice:
+    """跟 AdbDevice 同介面：screenshot() → 1280×720 RGB、tap(x, y) 用 1280×720 座標。"""
+
+    serial = SERIAL
+
+    def __init__(self, region: Dict, grab: Optional[Callable[[int, int, int, int], np.ndarray]] = None,
+                 click: Optional[Callable[[int, int], None]] = None,
+                 key: Optional[Callable[[int, bool], None]] = None) -> None:
+        if not region_ok(region):
+            raise ScreenError("screen: " + tr("還沒圈選遊戲畫面。", "The game area hasn't been selected yet."))
+        self.region = dict(region)
+        self._grab = grab or grab_screen
+        self._click = click or click_at
+        self._key = key or press_vk
+        self.dev_size: Optional[Tuple[int, int]] = (int(region["width"]), int(region["height"]))
+        self._rect = (int(region["left"]), int(region["top"]), int(region["width"]), int(region["height"]))
+
+    # -- 目前範圍（鎖了視窗就跟著視窗走）
+    def rect(self) -> Tuple[int, int, int, int]:
+        title = self.region.get("title")
+        if title:
+            hwnd = find_window(title)
+            if not hwnd:
+                raise ScreenError("screen: " + tr(f"找不到視窗「{title}」（關掉了？）。", f"Window “{title}” not found (closed?)."))
+            if is_minimized(hwnd):
+                raise ScreenError("screen: " + tr(f"視窗「{title}」縮到最小了，請還原。", f"Window “{title}” is minimised – restore it."))
+            wr = window_rect(hwnd)
+            if wr:
+                self._rect = (wr[0] + int(self.region.get("off_x", 0)), wr[1] + int(self.region.get("off_y", 0)),
+                              int(self.region["width"]), int(self.region["height"]))
+        return self._rect
+
+    def forget(self) -> None:
+        pass
+
+    def screenshot(self) -> np.ndarray:
+        left, top, w, h = self.rect()
+        try:
+            img = self._grab(left, top, w, h)
+        except (OSError, ValueError) as e:
+            raise ScreenError("screen: " + tr(f"抓不到畫面：{e}", f"Couldn't capture the screen: {e}")) from e
+        self.dev_size = (img.shape[1], img.shape[0])
+        if img.shape[1] == WORK_W and img.shape[0] == WORK_H:
+            return img
+        return np.asarray(Image.fromarray(img).resize((WORK_W, WORK_H), Image.BILINEAR))
+
+    def to_screen(self, x: float, y: float) -> Tuple[int, int]:
+        left, top, w, h = self.rect()
+        sx = left + int(round(min(max(x, 0), WORK_W - 1) * w / WORK_W))
+        sy = top + int(round(min(max(y, 0), WORK_H - 1) * h / WORK_H))
+        return sx, sy
+
+    def tap(self, x: float, y: float) -> None:
+        sx, sy = self.to_screen(x, y)
+        self._click(sx, sy)
+
+    def keys(self, *codes: int) -> None:
+        for c in codes:
+            if int(c) not in _ANDROID_TO_VK:
+                raise ValueError(f"unsupported key {c}")
+            vk, ext = _ANDROID_TO_VK[int(c)]
+            self._key(vk, ext)
+
+    def text(self, s: str) -> None:
+        if not s.isdigit():
+            raise ValueError("only digits are typed")
+        for ch in s:
+            self._key(0x30 + int(ch), False)
+
+
+# ---------------------------------------------------------------- 圈選介面
+UI_FONT = "Microsoft JhengHei UI"
+
+
+def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Optional[Dict] = None) -> None:
+    """全螢幕變暗，拖一個框出遊戲畫面 → 預覽確認 → on_done(region 設定 dict；取消為 None)。"""
+    import tkinter as tk
+    from PIL import ImageTk
+
+    vx, vy, vw, vh = virtual_screen()
+    ov = tk.Toplevel(master)
+    ov.overrideredirect(True)
+    ov.geometry(f"{vw}x{vh}{vx:+d}{vy:+d}")
+    ov.attributes("-topmost", True)
+    ov.attributes("-alpha", 0.4)
+    ov.configure(bg="#000000")
+    cv = tk.Canvas(ov, bg="#000000", highlightthickness=0, cursor="crosshair")
+    cv.pack(fill="both", expand=True)
+    mid = vw // 2
+    cv.create_text(mid, 54, fill="#ffffff", font=(UI_FONT, 24, "bold"),
+                   text=tr("拖曳框出遊戲畫面", "Drag a box around the game screen"))
+    cv.create_text(mid, 96, fill="#c8ccd2", font=(UI_FONT, 14),
+                   text=tr("只框遊戲畫面本身（不含模擬器的工具列、邊框）。建議框成 16:9 橫版。　Esc 取消",
+                           "Box just the game picture (no emulator toolbars or borders), ideally 16:9 landscape.   Esc cancels"))
+    err = cv.create_text(mid, 132, fill="#ff8a8a", font=(UI_FONT, 14, "bold"), text="")
+    state = {"start": None, "band": None}
+
+    def close_overlay() -> None:
+        try:
+            ov.grab_release()
+        except tk.TclError:
+            pass
+        ov.destroy()
+
+    def cancel(_e=None) -> None:
+        close_overlay()
+        on_done(None)
+
+    def press(ev) -> None:
+        state["start"] = (ev.x, ev.y)
+        if state["band"]:
+            cv.delete(state["band"])
+        state["band"] = cv.create_rectangle(ev.x, ev.y, ev.x, ev.y, outline="#5ac36a", width=3)
+
+    def drag(ev) -> None:
+        if state["start"] and state["band"]:
+            cv.coords(state["band"], state["start"][0], state["start"][1], ev.x, ev.y)
+
+    def release(ev) -> None:
+        if not state["start"]:
+            return
+        x0, y0 = state["start"]
+        w, h = abs(ev.x - x0), abs(ev.y - y0)
+        if w < 100 or h < 60:
+            cv.itemconfig(err, text=tr("框太小了，請重拉一次", "Too small – drag again"))
+            return
+        close_overlay()
+        left, top = vx + min(x0, ev.x), vy + min(y0, ev.y)
+        master.after(200, lambda: confirm(left, top, w, h))
+
+    cv.bind("<ButtonPress-1>", press)
+    cv.bind("<B1-Motion>", drag)
+    cv.bind("<ButtonRelease-1>", release)
+    ov.bind("<Escape>", cancel)
+    try:
+        ov.grab_set()
+        ov.focus_force()
+    except tk.TclError:
+        pass
+
+    def anchor(left: int, top: int, w: int, h: int) -> Dict:
+        """範圍中心底下是哪個視窗？認得到就鎖定，之後視窗搬位置也跟得上。"""
+        try:
+            hwnd = window_root_at(left + w // 2, top + h // 2)
+            own = int(user32.GetAncestor(master.winfo_id(), 2) or 0)
+            title = window_title(hwnd) if hwnd and hwnd != own else ""
+            wr = window_rect(hwnd) if title else None
+            if title and wr and title not in ("Program Manager",):
+                return make_region(left, top, w, h, title, (left - wr[0], top - wr[1]))
+        except Exception:  # noqa: BLE001 — 鎖不到視窗就退回固定位置
+            pass
+        return make_region(left, top, w, h)
+
+    def confirm(left: int, top: int, w: int, h: int) -> None:
+        try:
+            shot = grab_screen(left, top, w, h)
+        except (OSError, ValueError) as e:
+            from tkinter import messagebox
+            messagebox.showerror("", tr(f"抓不到畫面：{e}", f"Couldn't capture the screen: {e}"), parent=master)
+            on_done(None)
+            return
+        region = anchor(left, top, w, h)
+        win = tk.Toplevel(master)
+        win.title(tr("確認遊戲畫面範圍", "Confirm the game area"))
+        win.transient(master)
+        scale = min(1.0, 640 / w, 360 / h)
+        im = Image.fromarray(shot).resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.BILINEAR)
+        photo = ImageTk.PhotoImage(im)
+        lbl = tk.Label(win, image=photo)
+        lbl.image = photo
+        lbl.pack(padx=8, pady=8)
+        info = tr(f"範圍 {w}×{h}", f"Area {w}×{h}")
+        if region.get("title"):
+            info += tr(f"　已鎖定視窗「{region['title']}」（搬動視窗會跟著走，改大小要重新圈選）",
+                       f"   locked to “{region['title']}” (follows the window if you move it; resize → select again)")
+        tk.Label(win, text=info, wraplength=640, justify="left").pack(anchor="w", padx=8)
+        if ratio_off(w, h) > 0.05:
+            tk.Label(win, text=tr("⚠ 長寬比不是 16:9，畫面會被拉伸，辨識可能變差。建議重框成 16:9。",
+                                  "⚠ Not 16:9: the picture will be stretched and recognition may suffer. Re-select as 16:9 if you can."),
+                     fg="#c0392b", wraplength=640, justify="left").pack(anchor="w", padx=8, pady=(2, 0))
+        tk.Label(win, text=tr("上面這張就是輔助器以後看到的畫面。遊戲視窗之後不能被其他視窗蓋住或縮到最小，執行時滑鼠會被占用（F8 停止）。",
+                              "This is what the helper will see. Keep the game window uncovered and not minimised; the mouse is in use while it runs (F8 stops)."),
+                 fg="#555", wraplength=640, justify="left").pack(anchor="w", padx=8, pady=4)
+        row = tk.Frame(win)
+        row.pack(pady=8)
+
+        def ok() -> None:
+            win.destroy()
+            on_done(region)
+
+        def redo() -> None:
+            win.destroy()
+            pick_region(master, on_done, current)
+
+        def no() -> None:
+            win.destroy()
+            on_done(None)
+
+        tk.Button(row, text=tr("確定", "OK"), width=10, command=ok).pack(side="left", padx=4)
+        tk.Button(row, text=tr("重新框選", "Select again"), width=10, command=redo).pack(side="left", padx=4)
+        tk.Button(row, text=tr("取消", "Cancel"), width=10, command=no).pack(side="left", padx=4)
+        win.protocol("WM_DELETE_WINDOW", no)
+
+
+__all__ = ["ScreenDevice", "ScreenError", "pick_region", "enable_dpi_awareness", "dpi_is_aware",
+           "relaunch", "region_ok", "describe", "make_region", "ratio_off", "SERIAL"]
