@@ -30,7 +30,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
@@ -729,8 +729,7 @@ class App:
                 self.persist()
                 self.v_region.set(screen_io.describe(region))
                 self.log(tr("已圈選遊戲畫面：", "Game area selected: ") + screen_io.describe(region))
-        self.root.withdraw()
-        self.root.after(250, lambda: screen_io.pick_region(self.root, done, self.cfg.get("screen_region")))
+        screen_io.pick_region(self.root, done, self.cfg.get("screen_region"))   # 主視窗由它縮到工作列、框完叫回來
 
     def make_device(self):
         if self.is_screen():
@@ -1077,6 +1076,7 @@ def adb_message(e: Exception) -> str:
 
 
 def main() -> None:
+    screen_io.hide_launcher_console()                   # 雙擊 app.py 時多出來的黑色主控台
     if load_config().get("source") == "screen":
         screen_io.enable_dpi_awareness()                # 要在建 Tk 之前
     root = tk.Tk()

@@ -119,6 +119,18 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(S.describe(None))
         self.assertIn("1280", S.describe(S.make_region(1, 2, 1280, 720, "X")))
 
+    def test_console_is_ours(self):
+        # 雙擊 app.py：主控台裡只有 py.exe＋python.exe → 藏
+        self.assertTrue(S.console_is_ours(["py.exe", "python.exe"]))
+        self.assertTrue(S.console_is_ours(["python3.12.exe"]))
+        self.assertTrue(S.console_is_ours(["PYTHON.EXE", "pythonw.exe"]))
+        # 從 cmd／PowerShell／終端機打指令開的 → 不動
+        self.assertFalse(S.console_is_ours(["cmd.exe", "python.exe"]))
+        self.assertFalse(S.console_is_ours(["powershell.exe", "py.exe", "python.exe"]))
+        self.assertFalse(S.console_is_ours(["", "python.exe"]))       # 查不到名字的寧可不藏
+        self.assertFalse(S.console_is_ours([]))
+        self.assertFalse(S.console_is_ours(["pycharm64.exe", "python.exe"]))
+
 
 if __name__ == "__main__":
     unittest.main()

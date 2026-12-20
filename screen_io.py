@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import subprocess
 import sys
 import time
@@ -72,6 +73,54 @@ def relaunch() -> None:
     """用同樣的參數重新開自己（切到圈選模式要先 DPI aware，得重開）。"""
     args = [sys.executable] + (sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv)
     subprocess.Popen(args, close_fds=True)
+
+
+_PY_EXE = re.compile(r"(py|pyw|python[\d.]*w?)\.exe", re.I)
+
+
+def _process_name(pid: int) -> str:
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(len(buf))
+        if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return ""
+        return os.path.basename(buf.value)
+    finally:
+        k32.CloseHandle(h)
+
+
+def console_is_ours(names) -> bool:
+    """這個主控台裡只有 Python 自己（py.exe／python.exe）＝雙擊 app.py 時專門為我們開的。"""
+    names = list(names)
+    return bool(names) and all(n and _PY_EXE.fullmatch(n) for n in names)
+
+
+def hide_launcher_console() -> bool:
+    """雙擊 app.py（或用 py.exe 開）會多一個黑色主控台視窗、工作列多一個圖示，把它藏起來。
+    從 cmd／PowerShell 打指令開的（主控台裡還有 cmd.exe／powershell.exe）就不動。"""
+    if os.name != "nt":
+        return False
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.GetConsoleWindow.restype = wintypes.HWND
+        hwnd = k32.GetConsoleWindow()
+        if not hwnd:
+            return False
+        pids = (wintypes.DWORD * 32)()
+        n = k32.GetConsoleProcessList(pids, 32)
+        if n <= 0 or n > 32:
+            return False
+        if not console_is_ours(_process_name(int(pid)) for pid in pids[:n]):
+            return False
+        ctypes.windll.user32.ShowWindow(hwnd, 0)       # SW_HIDE（錯誤照樣寫進 app_log.txt）
+        return True
+    except Exception:  # noqa: BLE001 — 藏不掉就算了
+        return False
 
 
 if os.name == "nt":
@@ -320,8 +369,40 @@ class ScreenDevice:
 UI_FONT = "Microsoft JhengHei UI"
 
 
+PICK_TIMEOUT_MS = 180_000      # 圈選畫面放著不動這麼久就自動取消，把輔助器視窗叫回來
+
+
+def _show_master(master) -> None:
+    """把輔助器主視窗叫回來（縮在工作列／藏起來都適用）。"""
+    try:
+        if master.state() in ("iconic", "withdrawn"):
+            master.deiconify()
+        master.lift()
+        master.focus_force()
+    except Exception:  # noqa: BLE001 — 視窗已經關掉
+        pass
+
+
 def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Optional[Dict] = None) -> None:
-    """全螢幕變暗，拖一個框出遊戲畫面 → 預覽確認 → on_done(region 設定 dict；取消為 None)。"""
+    """全螢幕變暗，拖一個框出遊戲畫面 → 預覽確認 → on_done(region 設定 dict；取消為 None)。
+
+    主視窗由這裡負責收起來、叫回來，呼叫端不要自己 withdraw：
+      * 收起來用 iconify（縮到工作列），不用 withdraw——工作列圖示要留著，使用者才知道程式還在。
+      * 確認視窗是 transient(master)，Tk 會讓它跟著 master 的狀態；master 沒叫回來，確認視窗就
+        「建好了但永遠不顯示」，整個程式看起來像消失了（12/20 別台電腦實際遇到）。所以截完圖、
+        開確認視窗之前一定先 _show_master()。
+    """
+    import tkinter as tk
+
+    try:
+        if master.state() == "normal":
+            master.iconify()
+    except tk.TclError:
+        pass
+    master.after(300, lambda: _overlay(master, on_done, current))
+
+
+def _overlay(master, on_done: Callable[[Optional[Dict]], None], current: Optional[Dict]) -> None:
     import tkinter as tk
     from PIL import ImageTk
 
@@ -330,29 +411,49 @@ def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Opti
     ov.overrideredirect(True)
     ov.geometry(f"{vw}x{vh}{vx:+d}{vy:+d}")
     ov.attributes("-topmost", True)
-    ov.attributes("-alpha", 0.4)
+    ov.attributes("-alpha", 0.45)
     ov.configure(bg="#000000")
     cv = tk.Canvas(ov, bg="#000000", highlightthickness=0, cursor="crosshair")
     cv.pack(fill="both", expand=True)
-    mid = vw // 2
+    # 文字放在滑鼠所在的那個螢幕中間（多螢幕時不會跑到另一台）
+    try:
+        cx, _cy = cursor_position()
+        mid = min(max(cx - vx, 400), max(vw - 400, 400))
+    except Exception:  # noqa: BLE001
+        mid = vw // 2
     cv.create_text(mid, 54, fill="#ffffff", font=(UI_FONT, 24, "bold"),
                    text=tr("拖曳框出遊戲畫面", "Drag a box around the game screen"))
-    cv.create_text(mid, 96, fill="#c8ccd2", font=(UI_FONT, 14),
-                   text=tr("只框遊戲畫面本身（不含模擬器的工具列、邊框）。建議框成 16:9 橫版。　Esc 取消",
-                           "Box just the game picture (no emulator toolbars or borders), ideally 16:9 landscape.   Esc cancels"))
-    err = cv.create_text(mid, 132, fill="#ff8a8a", font=(UI_FONT, 14, "bold"), text="")
-    state = {"start": None, "band": None}
+    cv.create_text(mid, 96, fill="#e0e3e8", font=(UI_FONT, 14),
+                   text=tr("只框遊戲畫面本身（不含模擬器的工具列、邊框）。建議框成 16:9 橫版。",
+                           "Box just the game picture (no emulator toolbars or borders), ideally 16:9 landscape."))
+    cv.create_text(mid, 126, fill="#c8ccd2", font=(UI_FONT, 12),
+                   text=tr("輔助器視窗先縮到工作列，框完會自己回來。按 Esc、滑鼠右鍵或下面的按鈕取消。",
+                           "The helper window is minimised meanwhile and comes back when you finish. Esc, right-click or the button below cancels."))
+    err = cv.create_text(mid, 160, fill="#ff8a8a", font=(UI_FONT, 14, "bold"), text="")
+    state = {"start": None, "band": None, "closed": False}
 
     def close_overlay() -> None:
+        state["closed"] = True
         try:
             ov.grab_release()
         except tk.TclError:
             pass
-        ov.destroy()
+        try:
+            ov.destroy()
+        except tk.TclError:
+            pass
 
     def cancel(_e=None) -> None:
+        if state["closed"]:
+            return
         close_overlay()
+        _show_master(master)
         on_done(None)
+
+    btn = tk.Button(cv, text=tr("✕ 取消", "✕ Cancel"), font=(UI_FONT, 13, "bold"), fg="#ffffff",
+                    bg="#c0392b", activebackground="#e74c3c", activeforeground="#ffffff",
+                    relief="flat", padx=16, pady=4, cursor="hand2", command=cancel)
+    cv.create_window(mid, 200, window=btn)
 
     def press(ev) -> None:
         state["start"] = (ev.x, ev.y)
@@ -365,7 +466,7 @@ def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Opti
             cv.coords(state["band"], state["start"][0], state["start"][1], ev.x, ev.y)
 
     def release(ev) -> None:
-        if not state["start"]:
+        if not state["start"] or state["closed"]:
             return
         x0, y0 = state["start"]
         w, h = abs(ev.x - x0), abs(ev.y - y0)
@@ -379,12 +480,21 @@ def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Opti
     cv.bind("<ButtonPress-1>", press)
     cv.bind("<B1-Motion>", drag)
     cv.bind("<ButtonRelease-1>", release)
+    cv.bind("<ButtonRelease-3>", cancel)
     ov.bind("<Escape>", cancel)
-    try:
-        ov.grab_set()
-        ov.focus_force()
-    except tk.TclError:
-        pass
+    master.after(PICK_TIMEOUT_MS, cancel)           # 保險：放著不管也不會讓輔助器一直藏著
+
+    def grab_focus() -> None:
+        if state["closed"]:
+            return
+        try:
+            ov.lift()
+            ov.focus_force()
+            ov.grab_set()
+        except tk.TclError:
+            pass
+    grab_focus()
+    ov.after(150, grab_focus)                       # 有些電腦第一次搶不到焦點（Esc 會沒反應）
 
     def anchor(left: int, top: int, w: int, h: int) -> Dict:
         """範圍中心底下是哪個視窗？認得到就鎖定，之後視窗搬位置也跟得上。"""
@@ -401,13 +511,15 @@ def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Opti
 
     def confirm(left: int, top: int, w: int, h: int) -> None:
         try:
-            shot = grab_screen(left, top, w, h)
-        except (OSError, ValueError) as e:
+            shot = grab_screen(left, top, w, h)        # 主視窗還縮著，才不會被截進去
+            region = anchor(left, top, w, h)
+        except Exception as e:  # noqa: BLE001 — 任何錯都要把主視窗叫回來，不能讓程式「消失」
+            _show_master(master)
             from tkinter import messagebox
             messagebox.showerror("", tr(f"抓不到畫面：{e}", f"Couldn't capture the screen: {e}"), parent=master)
             on_done(None)
             return
-        region = anchor(left, top, w, h)
+        _show_master(master)                           # 一定要先叫回來：transient 視窗跟著 master，master 縮著它就不會出現
         win = tk.Toplevel(master)
         win.title(tr("確認遊戲畫面範圍", "Confirm the game area"))
         win.transient(master)
@@ -448,7 +560,10 @@ def pick_region(master, on_done: Callable[[Optional[Dict]], None], current: Opti
         tk.Button(row, text=tr("重新框選", "Select again"), width=10, command=redo).pack(side="left", padx=4)
         tk.Button(row, text=tr("取消", "Cancel"), width=10, command=no).pack(side="left", padx=4)
         win.protocol("WM_DELETE_WINDOW", no)
+        win.bind("<Escape>", lambda _e: no())
+        win.lift()
+        win.focus_force()
 
 
 __all__ = ["ScreenDevice", "ScreenError", "pick_region", "enable_dpi_awareness", "dpi_is_aware",
-           "relaunch", "region_ok", "describe", "make_region", "ratio_off", "SERIAL"]
+           "relaunch", "hide_launcher_console", "region_ok", "describe", "make_region", "ratio_off", "SERIAL"]
