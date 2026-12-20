@@ -159,6 +159,18 @@ class HelperTests(unittest.TestCase):
         for a, b in zip(sends, sends[1:]):                  # 每一步之間都至少停一格畫面
             self.assertGreaterEqual(sum(e[1] for e in events[a:b] if e[0] == "sleep"), 0.034)
 
+    def test_device_tap_leaves_cursor_on_target(self):
+        """PC 版球會跟著滑鼠走：執行中點完不能把游標移回去（12/20 球每次都掉在最右邊）。"""
+        calls = []
+        orig = S.click_at
+        S.click_at = lambda x, y, restore=True: calls.append((x, y, restore))
+        try:
+            d = S.ScreenDevice(S.make_region(100, 50, 1280, 720))
+            d.tap(640, 300)
+        finally:
+            S.click_at = orig
+        self.assertEqual(calls, [(740, 350, False)])
+
     def test_console_is_ours(self):
         # 雙擊 app.py：主控台裡只有 py.exe＋python.exe → 藏
         self.assertTrue(S.console_is_ours(["py.exe", "python.exe"]))

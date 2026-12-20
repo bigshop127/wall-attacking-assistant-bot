@@ -197,12 +197,13 @@ def _mouse(flags: int, x: Optional[int] = None, y: Optional[int] = None):
     return inp
 
 
-# 點擊的節奏。遊戲是每一格畫面（30～60 fps）才去讀一次滑鼠位置，所以每一步都要停超過一格：
-# 12/20 PC 版 Infinity Kingdom 實測，原本放開後「馬上」把游標移回原位（通常在右邊的輔助器面板上），
-# 遊戲下一格讀到的是移回去的位置，球就每次都掉在最右邊。
-CLICK_MOVE_SETTLE = 0.05      # 移過去 → 按下
-CLICK_HOLD = 0.06             # 按住多久
-CLICK_RELEASE_SETTLE = 0.15   # 放開 → 游標移回原位
+# 點擊的節奏。遊戲是每一格畫面（30～60 fps）才去讀一次滑鼠位置，所以每一步都要停超過一格。
+# 12/20 PC 版 Infinity Kingdom 實測：上面等著要放的球會「跟著滑鼠走」，原本點完馬上把游標移回原位
+# （通常在右邊的輔助器面板上），球就跟過去、每次都掉在最右邊。所以 ScreenDevice 點完不移回游標
+# （執行中滑鼠本來就被占用），移過去之後也多等一下，讓球先滑到位置再按。
+CLICK_MOVE_SETTLE = 0.15      # 移過去 → 按下（等跟著滑鼠走的東西到位）
+CLICK_HOLD = 0.08             # 按住多久
+CLICK_RELEASE_SETTLE = 0.15   # 放開 → 游標移回原位（restore=True 時）
 
 
 def click_at(x: int, y: int, restore: bool = True) -> None:
@@ -214,7 +215,8 @@ def click_at(x: int, y: int, restore: bool = True) -> None:
         _send(_mouse(MOUSEEVENTF_LEFTDOWN))
         time.sleep(CLICK_HOLD)
         _send(_mouse(MOUSEEVENTF_LEFTUP))
-        time.sleep(CLICK_RELEASE_SETTLE)
+        if origin is not None:
+            time.sleep(CLICK_RELEASE_SETTLE)
     finally:
         if origin is not None:
             try:
@@ -347,7 +349,7 @@ class ScreenDevice:
             raise ScreenError("screen: " + tr("還沒圈選遊戲畫面。", "The game area hasn't been selected yet."))
         self.region = dict(region)
         self._grab = grab or grab_screen
-        self._click = click or click_at
+        self._click = click or (lambda x, y: click_at(x, y, restore=False))   # 點完不移回游標，見 CLICK_MOVE_SETTLE 註解
         self._key = key or press_vk
         self.dev_size: Optional[Tuple[int, int]] = (int(region["width"]), int(region["height"]))
         self._rect = (int(region["left"]), int(region["top"]), int(region["width"]), int(region["height"]))
