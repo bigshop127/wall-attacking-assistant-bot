@@ -155,6 +155,8 @@ if os.name == "nt":
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
     user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(POINT)]
 
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0001, 0x0002, 0x0004
@@ -247,6 +249,35 @@ def window_rect(hwnd: int) -> Optional[Tuple[int, int, int, int]]:
     return rect.left, rect.top, rect.right, rect.bottom
 
 
+def client_rect(hwnd: int) -> Optional[Tuple[int, int, int, int]]:
+    """視窗內容區（不含標題列、邊框）的螢幕座標 (left, top, right, bottom)。"""
+    rect = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+        return None
+    pt = POINT(0, 0)
+    if not user32.ClientToScreen(hwnd, ctypes.byref(pt)):
+        return None
+    return pt.x, pt.y, pt.x + rect.right, pt.y + rect.bottom
+
+
+def snap_to_client(box: Tuple[int, int, int, int], client: Optional[Tuple[int, int, int, int]]) -> Tuple[int, int, int, int]:
+    """手拉的框跟視窗內容區差不多（每邊差不到 4%）就直接用內容區，對到每一個像素。
+
+    辨識靠固定位置的小塊樣板，框歪 3 個像素就認不出畫面（12/20 PC 版 Infinity Kingdom 實測）；
+    遊戲自己就是一個視窗（PC 版、投屏）時，內容區剛好就是遊戲畫面。框的是模擬器裡面的一塊
+    （外面還有工具列）就差很多，不會被吸過去。box／client 都是 (left, top, right, bottom)。"""
+    if not client:
+        return box
+    l, t, r, b = box
+    cl, ct, cr, cb = client
+    if cr - cl < 100 or cb - ct < 60:
+        return box
+    tx, ty = max(8, 0.04 * (cr - cl)), max(8, 0.04 * (cb - ct))
+    if abs(l - cl) <= tx and abs(r - cr) <= tx and abs(t - ct) <= ty and abs(b - cb) <= ty:
+        return client
+    return box
+
+
 def find_window(title: str) -> Optional[int]:
     hwnd = user32.FindWindowW(None, title)
     return int(hwnd) if hwnd else None
@@ -323,8 +354,14 @@ class ScreenDevice:
                 raise ScreenError("screen: " + tr(f"視窗「{title}」縮到最小了，請還原。", f"Window “{title}” is minimised – restore it."))
             wr = window_rect(hwnd)
             if wr:
-                self._rect = (wr[0] + int(self.region.get("off_x", 0)), wr[1] + int(self.region.get("off_y", 0)),
-                              int(self.region["width"]), int(self.region["height"]))
+                l, t = wr[0] + int(self.region.get("off_x", 0)), wr[1] + int(self.region.get("off_y", 0))
+                w, h = int(self.region["width"]), int(self.region["height"])
+                try:                                    # 舊版存的手拉框也一併對齊視窗內容區
+                    l, t, r, b = snap_to_client((l, t, l + w, t + h), client_rect(hwnd))
+                    w, h = r - l, b - t
+                except Exception:  # noqa: BLE001
+                    pass
+                self._rect = (l, t, w, h)
         return self._rect
 
     def forget(self) -> None:
@@ -504,15 +541,18 @@ def _overlay(master, on_done: Callable[[Optional[Dict]], None], current: Optiona
             title = window_title(hwnd) if hwnd and hwnd != own else ""
             wr = window_rect(hwnd) if title else None
             if title and wr and title not in ("Program Manager",):
-                return make_region(left, top, w, h, title, (left - wr[0], top - wr[1]))
+                l, t, r, b = snap_to_client((left, top, left + w, top + h), client_rect(hwnd))
+                return make_region(l, t, r - l, b - t, title, (l - wr[0], t - wr[1]))
         except Exception:  # noqa: BLE001 — 鎖不到視窗就退回固定位置
             pass
         return make_region(left, top, w, h)
 
     def confirm(left: int, top: int, w: int, h: int) -> None:
         try:
+            region = anchor(left, top, w, h)          # 可能吸附到視窗內容區（位置、大小會微調）
+            snapped = (region["left"], region["top"], region["width"], region["height"]) != (left, top, w, h)
+            left, top, w, h = region["left"], region["top"], region["width"], region["height"]
             shot = grab_screen(left, top, w, h)        # 主視窗還縮著，才不會被截進去
-            region = anchor(left, top, w, h)
         except Exception as e:  # noqa: BLE001 — 任何錯都要把主視窗叫回來，不能讓程式「消失」
             _show_master(master)
             from tkinter import messagebox
@@ -530,6 +570,8 @@ def _overlay(master, on_done: Callable[[Optional[Dict]], None], current: Optiona
         lbl.image = photo
         lbl.pack(padx=8, pady=8)
         info = tr(f"範圍 {w}×{h}", f"Area {w}×{h}")
+        if snapped:
+            info += tr("（已自動對齊遊戲視窗的邊）", " (snapped to the game window's edges)")
         if region.get("title"):
             info += tr(f"　已鎖定視窗「{region['title']}」（搬動視窗會跟著走，改大小要重新圈選）",
                        f"   locked to “{region['title']}” (follows the window if you move it; resize → select again)")
@@ -566,4 +608,4 @@ def _overlay(master, on_done: Callable[[Optional[Dict]], None], current: Optiona
 
 
 __all__ = ["ScreenDevice", "ScreenError", "pick_region", "enable_dpi_awareness", "dpi_is_aware",
-           "relaunch", "hide_launcher_console", "region_ok", "describe", "make_region", "ratio_off", "SERIAL"]
+           "relaunch", "hide_launcher_console", "snap_to_client", "region_ok", "describe", "make_region", "ratio_off", "SERIAL"]

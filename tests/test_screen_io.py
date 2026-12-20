@@ -119,6 +119,25 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(S.describe(None))
         self.assertIn("1280", S.describe(S.make_region(1, 2, 1280, 720, "X")))
 
+    def test_snap_to_client(self):
+        client = (100, 200, 1780, 1145)                     # PC 版遊戲視窗的內容區 1680×945
+        self.assertEqual(S.snap_to_client((104, 197, 1776, 1150), client), client)   # 手拉歪幾像素 → 吸過去
+        self.assertEqual(S.snap_to_client((160, 260, 1700, 1100), client), (160, 260, 1700, 1100))  # 只框裡面一塊 → 不動
+        self.assertEqual(S.snap_to_client((104, 197, 1776, 1150), None), (104, 197, 1776, 1150))
+        self.assertEqual(S.snap_to_client((0, 0, 50, 50), (0, 0, 52, 52)), (0, 0, 50, 50))          # 太小的視窗不理
+
+    def test_saved_region_snaps_at_runtime(self):
+        region = S.make_region(105, 203, 1670, 940, "Infinity Kingdom", (13, 41))
+        orig = (S.find_window, S.is_minimized, S.window_rect, S.client_rect)
+        S.find_window = lambda t: 1234
+        S.is_minimized = lambda h: False
+        S.window_rect = lambda h: (92, 162, 1788, 1153)
+        S.client_rect = lambda h: (100, 200, 1780, 1145)
+        try:
+            self.assertEqual(S.ScreenDevice(region).rect(), (100, 200, 1680, 945))
+        finally:
+            S.find_window, S.is_minimized, S.window_rect, S.client_rect = orig
+
     def test_console_is_ours(self):
         # 雙擊 app.py：主控台裡只有 py.exe＋python.exe → 藏
         self.assertTrue(S.console_is_ours(["py.exe", "python.exe"]))
