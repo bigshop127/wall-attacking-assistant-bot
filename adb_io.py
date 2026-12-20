@@ -13,6 +13,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import time
 from typing import Callable, List, Optional, Tuple
 
 import numpy as np
@@ -30,6 +31,17 @@ WORK_W, WORK_H = 1280, 720
 
 class AdbError(OSError):
     """adb 出問題（找不到 adb、連不上模擬器、截圖失敗…）。"""
+
+
+# adb 背景服務被別的程式重啟（例如 BlueStacks 開第二台時用它自己的舊版 adb：
+# 「adb server version (36) doesn't match this client (41); killing...」）→ 網路連線斷掉、「device not found」。
+# 這種錯誤代表指令根本沒送到模擬器，重新連線再做一次是安全的（12/20 寶石排序實機第 33 關因此停手）。
+_CONN_LOST = ("not found", "offline", "error: closed", "no devices", "no emulators", "doesn't match this client")
+
+
+def connection_lost(stderr: bytes) -> bool:
+    text = stderr.decode("utf-8", "replace").lower()
+    return any(k in text for k in _CONN_LOST)
 
 
 def find_adb() -> str:
@@ -137,6 +149,7 @@ class AdbDevice:
         self._adb_path = adb_path
         self._run = runner or run
         self._serial: Optional[str] = None
+        self._last_good: Optional[str] = None   # 上一次成功的那台：斷線重連時先試它（開著好幾台時不會跑錯台）
         self.dev_size: Optional[Tuple[int, int]] = None
         self._lock = threading.Lock()
 
@@ -153,6 +166,9 @@ class AdbDevice:
         if self._serial is not None:
             return self._serial
         path = self._path()
+        if self._last_good and self._last_good != self.serial_wanted and try_connect(path, self._last_good):
+            self._serial = self._last_good
+            return self._serial
         if try_connect(path, self.serial_wanted):
             self._serial = self.serial_wanted
             return self._serial
@@ -176,8 +192,15 @@ class AdbDevice:
             serial = self._resolve()
             proc = self._run(self._path(), "-s", serial, "exec-out", "screencap", timeout=8.0)
             if proc.returncode != 0 or not proc.stdout:
+                # 斷線（見 connection_lost）重新連一次通常就好
                 self.forget()
-                raise AdbError("screencap failed: " + proc.stderr.decode("utf-8", "replace").strip())
+                time.sleep(0.5)
+                serial = self._resolve()
+                proc = self._run(self._path(), "-s", serial, "exec-out", "screencap", timeout=8.0)
+                if proc.returncode != 0 or not proc.stdout:
+                    self.forget()
+                    raise AdbError("screencap failed: " + proc.stderr.decode("utf-8", "replace").strip())
+            self._last_good = serial
             img = decode_raw_screencap(proc.stdout)
         self.dev_size = (img.shape[1], img.shape[0])
         return img
@@ -201,6 +224,13 @@ class AdbDevice:
         with self._lock:
             serial = self._resolve()
             proc = self._run(self._path(), "-s", serial, "shell", *args, timeout=timeout)
+            if proc.returncode != 0 and connection_lost(proc.stderr):
+                self.forget()
+                time.sleep(0.5)
+                serial = self._resolve()
+                proc = self._run(self._path(), "-s", serial, "shell", *args, timeout=timeout)
+            if proc.returncode == 0:
+                self._last_good = serial
         if proc.returncode != 0:
             self.forget()
             raise AdbError(f"adb {' '.join(args[:2])} failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
