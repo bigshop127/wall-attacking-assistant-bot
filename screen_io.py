@@ -197,15 +197,24 @@ def _mouse(flags: int, x: Optional[int] = None, y: Optional[int] = None):
     return inp
 
 
+# 點擊的節奏。遊戲是每一格畫面（30～60 fps）才去讀一次滑鼠位置，所以每一步都要停超過一格：
+# 12/20 PC 版 Infinity Kingdom 實測，原本放開後「馬上」把游標移回原位（通常在右邊的輔助器面板上），
+# 遊戲下一格讀到的是移回去的位置，球就每次都掉在最右邊。
+CLICK_MOVE_SETTLE = 0.05      # 移過去 → 按下
+CLICK_HOLD = 0.06             # 按住多久
+CLICK_RELEASE_SETTLE = 0.15   # 放開 → 游標移回原位
+
+
 def click_at(x: int, y: int, restore: bool = True) -> None:
-    """在螢幕座標 (x, y) 按一下左鍵，做完把游標放回原位。"""
+    """在螢幕座標 (x, y) 按一下左鍵，做完（等遊戲讀到位置後）把游標放回原位。"""
     origin = cursor_position() if restore else None
     try:
         _send(_mouse(MOUSEEVENTF_MOVE, x, y))
-        time.sleep(0.012)
+        time.sleep(CLICK_MOVE_SETTLE)
         _send(_mouse(MOUSEEVENTF_LEFTDOWN))
-        time.sleep(0.03)
+        time.sleep(CLICK_HOLD)
         _send(_mouse(MOUSEEVENTF_LEFTUP))
+        time.sleep(CLICK_RELEASE_SETTLE)
     finally:
         if origin is not None:
             try:

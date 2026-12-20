@@ -138,6 +138,27 @@ class HelperTests(unittest.TestCase):
         finally:
             S.find_window, S.is_minimized, S.window_rect, S.client_rect = orig
 
+    def test_click_waits_before_moving_cursor_back(self):
+        """放開後要等遊戲讀到位置才移回原位（12/20：馬上移回去，球每次都掉在最右邊）。"""
+        events = []
+        orig = (S._send, S.time.sleep, S.cursor_position, S.virtual_screen)
+        S._send = lambda *inp: events.append(("send", inp[0].mi.dwFlags))
+        S.time.sleep = lambda t: events.append(("sleep", t))
+        S.cursor_position = lambda: (2000, 500)
+        S.virtual_screen = lambda: (0, 0, 2560, 1440)
+        try:
+            S.click_at(800, 400)
+        finally:
+            S._send, S.time.sleep, S.cursor_position, S.virtual_screen = orig
+        sends = [i for i, e in enumerate(events) if e[0] == "send"]
+        self.assertEqual(len(sends), 4)                     # 移過去、按下、放開、移回來
+        up, back = sends[2], sends[3]
+        self.assertTrue(events[up][1] & S.MOUSEEVENTF_LEFTUP)
+        waited = sum(e[1] for e in events[up:back] if e[0] == "sleep")
+        self.assertGreaterEqual(waited, 0.1)
+        for a, b in zip(sends, sends[1:]):                  # 每一步之間都至少停一格畫面
+            self.assertGreaterEqual(sum(e[1] for e in events[a:b] if e[0] == "sleep"), 0.034)
+
     def test_console_is_ours(self):
         # 雙擊 app.py：主控台裡只有 py.exe＋python.exe → 藏
         self.assertTrue(S.console_is_ours(["py.exe", "python.exe"]))
