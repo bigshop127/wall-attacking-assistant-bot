@@ -30,7 +30,7 @@ APP_DIR = i18n.app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_PATH = os.path.join(APP_DIR, "app_log.txt")
 DEBUG_DIR = os.path.join(APP_DIR, "debug")
-VERSION = "1.10.4"
+VERSION = "1.10.5"
 LAYOUT_PX = 264                # 城堡示意圖 8×8 格，每格 33 px
 VK_F8 = 0x77
 
